@@ -1,0 +1,71 @@
+// Run with: node --test
+// Checks that buy.py understands what the app saves, so it needs the worth repo
+// next to this one (or its path in WORTH_DIR).
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+
+import {
+  dollars, issueBody, money, parseConfig, parseLedger, spentByCategory, stillPending, total,
+  withPending,
+} from "./ledger.js";
+
+const WORTH_DIR = process.env.WORTH_DIR ?? new URL("../worth", import.meta.url).pathname;
+
+test("buy.py records what the app saves", () => {
+  const { categories } = parseConfig(readFileSync(`${WORTH_DIR}/config.json`, "utf8"));
+  const purchases = [35000, 1999, 50, 123456789].map((price, i) => (
+    { category: categories[i], price, date: `2026-12-0${i + 1}` }));
+  const events = purchases.map((purchase, i) => (
+    { issue: { number: i + 1, created_at: "2027-01-01T03:00:00Z", body: issueBody(purchase) } }));
+  events.push({ issue: { number: 2 }, comment: { body: "delete" } });
+  const ledger = execFileSync("python3", ["-c", `
+import json, sys, tempfile
+from pathlib import Path
+import buy
+buy.LEDGER = Path(tempfile.mkdtemp()) / "ledger.csv"
+buy.save_ledger([])
+for event in json.load(sys.stdin):
+    assert buy.handle_event(event) == ""
+print(buy.LEDGER.read_text(), end="")
+`], {
+    cwd: WORTH_DIR,
+    input: JSON.stringify(events),
+    encoding: "utf8",
+    env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1" },
+  });
+  const expected = purchases.map((purchase, i) => ({ id: String(i + 1), ...purchase }));
+  expected.splice(1, 1);
+  assert.deepEqual(parseLedger(ledger), expected);
+});
+
+test("reads and writes prices", () => {
+  assert.equal(money("$1,350"), 135000);
+  assert.equal(money("19.99"), 1999);
+  assert.equal(money(".5"), 50);
+  for (const text of ["", "a lot", "-5", "1.2.3", "1e5"]) assert.equal(money(text), null, text);
+  assert.equal(dollars(135000), "$1,350");
+  assert.equal(dollars(-1950), "-$19.50");
+});
+
+test("adds up spending, including removed categories", () => {
+  const rows = parseLedger('id,date,category,price\n1,2026-01-01,Food,10.50\n2,2026-01-02,"Books, music",5.00\n3,2026-01-03,Food,1.00\n');
+  assert.equal(total(rows), 1650);
+  assert.deepEqual([...spentByCategory(rows, ["Food", "Travel"])],
+    [["Food", 1150], ["Travel", 0], ["Books, music", 500]]);
+  assert.deepEqual(parseLedger("id,date,category,price\n"), []);
+});
+
+test("shows changes until the ledger has them", () => {
+  const row = { id: "7" };
+  const added = [{ row, savedAt: 1000 }];
+  const deleted = [{ row, deleted: true, savedAt: 1000 }];
+  assert.deepEqual(stillPending(added, [], 2000), added);
+  assert.deepEqual(stillPending(added, [row], 2000), []);
+  // The ledger may not have the purchase yet when it is deleted.
+  assert.deepEqual(stillPending(deleted, [], 2000), deleted);
+  assert.deepEqual(stillPending([...added, ...deleted], [], 1000 + 10 * 60 * 1000), []);
+  assert.deepEqual(withPending([], added), [row]);
+  assert.deepEqual(withPending([row], deleted), []);
+});

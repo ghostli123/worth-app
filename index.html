@@ -36,7 +36,7 @@
       </ol>
       <form id="token-form">
         <input id="token" type="password" aria-label="GitHub token" placeholder="github_pat_…" autocomplete="off" required>
-        <button class="primary">Connect</button>
+        <button>Connect</button>
       </form>
     </section>
 
@@ -47,40 +47,19 @@
       </header>
 
       <form id="buy" class="card" autocomplete="off">
-        <label class="field">Price <input id="price" name="price" inputmode="decimal" placeholder="$350"></label>
-        <div id="questions" hidden>
-          <fieldset>
-            <legend>Category</legend>
-            <div id="categories" class="choices"></div>
-          </fieldset>
-          <fieldset>
-            <legend>Forget the usual price. Do you want it?</legend>
-            <div class="choices">
-              <label><input type="radio" name="want" value="yes"><span>Yes</span></label>
-              <label><input type="radio" name="want" value="cheaper"><span>Cheaper is fine</span></label>
-              <label><input type="radio" name="want" value="no"><span>No</span></label>
-            </div>
-          </fieldset>
-          <details id="extra">
-            <summary>Costs more than usual?</summary>
-            <label class="field">Regular price <input name="regular" inputmode="decimal" placeholder="$200"></label>
-          </details>
-        </div>
-        <div id="verdict" aria-live="polite" hidden>
-          <strong id="verdict-name"></strong>
-          <p id="verdict-reason"></p>
-        </div>
-        <button id="save" class="primary" hidden>Save</button>
+        <label>Price <input id="price" inputmode="decimal" placeholder="$0"></label>
+        <p>Tap a category to save</p>
+        <div id="categories"></div>
       </form>
 
-      <section id="open" class="card" hidden>
-        <h2>How did it turn out?</h2>
-        <ul id="open-list"></ul>
+      <section class="card">
+        <h2>Spent by category</h2>
+        <ul id="spent"></ul>
       </section>
 
-      <section class="card">
-        <h2>For paying above the regular price</h2>
-        <ul id="funds"></ul>
+      <section id="history" class="card" hidden>
+        <h2>Purchases</h2>
+        <ul id="purchases"></ul>
       </section>
     </div>
   </main>

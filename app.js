@@ -1,12 +1,11 @@
 import {
-  decide, dollars, freeMoneyLeft, fundLeft, issueBody, money, parseConfig, parseLedger,
-  stillPending, withPending,
-} from "./rules.js";
+  dollars, issueBody, money, parseConfig, parseLedger, spentByCategory, stillPending, total,
+  withPending,
+} from "./ledger.js";
 
 const API = "https://api.github.com/repos/ghostli123/worth";
 const TOKEN = "worth.token";
 const PENDING = "worth.pending";
-const OUTCOMES = { glad: "Glad", regret: "Regret", skipped: "Didn't buy" };
 const ERRORS = {
   401: "GitHub rejected the token. It may have expired, so create a new one.",
   403: "The token needs two permissions: Contents (read) and Issues (read and write).",
@@ -44,17 +43,18 @@ function getPending() {
   return JSON.parse(localStorage.getItem(PENDING) ?? "[]");
 }
 
-function addPending(row) {
-  const others = getPending().filter((entry) => entry.row.id !== row.id);
-  localStorage.setItem(PENDING, JSON.stringify([...others, { row, savedAt: Date.now() }]));
+function addPending(change) {
+  const others = getPending().filter(({ row }) => row.id !== change.row.id);
+  localStorage.setItem(PENDING, JSON.stringify([...others, { ...change, savedAt: Date.now() }]));
 }
 
-/** Runs an action with the buttons disabled, and shows what went wrong if it fails. */
-async function run(action, done = "") {
+/** Runs one action at a time, then shows the message it returns or what went wrong. */
+async function run(action) {
+  if (document.body.classList.contains("busy")) return;
   document.body.classList.add("busy");
   $("message").textContent = "";
   try {
-    await action();
+    const done = await action() ?? "";
     $("message").textContent = done;
     setTimeout(() => {
       if ($("message").textContent === done) $("message").textContent = "";
@@ -95,136 +95,75 @@ function element(tag, props = {}, ...children) {
   return node;
 }
 
-function currentRows() {
-  return withPending(ledger, getPending());
-}
-
-// GitHub dates issues in UTC, and the ledger uses that date.
-function currentYear() {
-  return new Date().toISOString().slice(0, 4);
+/** Returns today's date where the phone is, like 2026-12-24. */
+function today() {
+  const now = new Date();
+  return [now.getFullYear(), now.getMonth() + 1, now.getDate()]
+    .map((part) => String(part).padStart(2, "0")).join("-");
 }
 
 function render() {
-  const rows = currentRows();
-  const year = currentYear();
-  $("free").textContent = dollars(freeMoneyLeft(rows, config, year));
+  const year = today().slice(0, 4);
+  const rows = withPending(ledger, getPending()).filter((row) => row.date.startsWith(year));
+  const spent = total(rows);
+  $("free").textContent = dollars(config.freeMoney - spent);
   $("free-total").textContent = `of ${dollars(config.freeMoney)} free money left in ${year}`;
 
-  const names = [...config.funds.keys()];
-  const shown = [...$("categories").querySelectorAll("input")].map((input) => input.value);
-  if (names.join("\n") !== shown.join("\n")) {
-    $("categories").replaceChildren(...names.map((name) => element("label", {},
-      element("input", { type: "radio", name: "category", value: name }),
-      element("span", { textContent: name }))));
-  }
+  $("categories").replaceChildren(...config.categories.map((category) => element("button", {
+    type: "button",
+    textContent: category,
+    onclick: () => run(() => save(category)),
+  })));
 
-  $("funds").replaceChildren(...names.map((name) => {
-    const left = fundLeft(rows, config, name, year);
-    const total = config.funds.get(name);
-    return element("li", {},
-      element("span", { textContent: name }),
-      element("span", { textContent: `${dollars(left)} of ${dollars(total)}` }),
-      element("progress", { max: total || 1, value: Math.max(left, 0), ariaLabel: `${name} fund left` }));
-  }));
+  $("spent").replaceChildren(...[...spentByCategory(rows, config.categories)].map(
+    ([category, amount]) => element("li", {},
+      element("span", { textContent: category }),
+      element("span", { textContent: dollars(amount) }),
+      element("progress", { max: spent || 1, value: amount, ariaLabel: `${category} share` }))));
 
-  const open = rows.filter((row) => !row.outcome).sort((a, b) => b.id - a.id);
-  $("open").hidden = !open.length;
-  $("open-list").replaceChildren(...open.map((row) => element("li", {},
-    element("strong", { textContent: row.item }),
-    element("span", { textContent: `${dollars(row.price)} · ${row.verdict}` }),
-    element("div", { className: "choices" },
-      ...Object.entries(OUTCOMES).map(([outcome, label]) => element("button", {
-        type: "button",
-        textContent: label,
-        onclick: () => run(() => rate(row, outcome), `Saved: ${label}.`),
-      }))))));
-  renderVerdict();
+  $("history").hidden = !rows.length;
+  $("purchases").replaceChildren(...rows.sort((a, b) => b.id - a.id).map((row) => element("li", {},
+    element("span", { textContent: describe(row) }),
+    element("span", { textContent: formatDate(row.date) }),
+    element("button", {
+      type: "button",
+      textContent: "Delete",
+      ariaLabel: `Delete ${describe(row)}`,
+      onclick: () => {
+        if (confirm(`Delete ${describe(row)}?`)) run(() => remove(row));
+      },
+    }))));
 }
 
-/** Returns the purchase in the form, or null until there is enough to judge it. */
-function readForm() {
-  const form = new FormData($("buy"));
-  const price = money(form.get("price"));
-  if (price === null) return null;
-  if (price <= config.noThinkLimit) {
-    return { price, regular: null, worthIt: true, substitute: false, small: true };
-  }
-  const category = form.get("category");
-  const want = form.get("want");
-  const regularText = form.get("regular").trim();
-  const regular = regularText ? money(regularText) : null;
-  if (!category || !want || (regularText && regular === null)) return null;
-  return {
-    category, price, regular, worthIt: want !== "no", substitute: want === "cheaper", small: false,
-  };
+function describe({ category, price }) {
+  return `${category}, ${dollars(price)}`;
 }
 
-function judge(purchase) {
-  const left = purchase.small
-    ? 0 : fundLeft(currentRows(), config, purchase.category, currentYear());
-  return decide(purchase, left, config);
+function formatDate(date) {
+  return new Date(`${date}T00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
 
-function renderVerdict() {
-  const purchase = readForm();
+async function save(category) {
   const price = money($("price").value);
-  $("questions").hidden = price === null || price <= config.noThinkLimit;
-  $("verdict").hidden = !purchase;
-  $("save").hidden = !purchase || purchase.small;
-  if (!purchase) return;
-  const [verdict, reason] = judge(purchase);
-  $("verdict").dataset.verdict = verdict;
-  $("verdict-name").textContent = verdict;
-  $("verdict-reason").textContent = purchase.small
-    ? `It's within your ${dollars(config.noThinkLimit)} no-think limit. No need to save it.` : reason;
-}
-
-async function save() {
-  const { small, worthIt, substitute, ...purchase } = readForm();
-  const [verdict] = judge({ ...purchase, worthIt, substitute });
-  const issue = await api("/issues", {
-    title: purchase.category,
-    body: issueBody({ ...purchase, worthIt, substitute }),
-  });
-  addPending({
-    ...purchase,
-    verdict,
-    id: String(issue.number),
-    date: issue.created_at.slice(0, 10),
-    item: purchase.category,
-    outcome: "",
-  });
-  $("buy").reset();
-  $("extra").open = false;
+  if (!price) throw new Error("Type a price first, like 45 or 19.99.");
+  const purchase = { date: today(), category, price };
+  const issue = await api("/issues", { title: describe(purchase), body: issueBody(purchase) });
+  addPending({ row: { id: String(issue.number), ...purchase } });
+  $("price").value = "";
+  $("price").blur();
   render();
+  return `Saved: ${describe(purchase)}`;
 }
 
-async function rate(row, outcome) {
-  await api(`/issues/${row.id}/comments`, { body: outcome });
-  addPending({ ...row, outcome });
+async function remove(row) {
+  await api(`/issues/${row.id}/comments`, { body: "delete" });
+  addPending({ row, deleted: true });
   render();
+  return `Deleted: ${describe(row)}`;
 }
 
-let typing;
-$("buy").addEventListener("input", (event) => {
-  clearTimeout(typing);
-  if (event.target.type === "radio") {
-    // iOS can leave the keyboard open over the verdict.
-    $("price").blur();
-    renderVerdict();
-  } else {
-    // Wait for the whole price, so typing 350 doesn't flash BUY for $3.
-    typing = setTimeout(renderVerdict, 400);
-  }
-});
-$("buy").addEventListener("submit", (event) => {
-  event.preventDefault();
-  renderVerdict();
-  // Return on the keyboard submits too, even with the Save button hidden.
-  if (!$("save").hidden && !document.body.classList.contains("busy")) {
-    run(save, "Saved. Come back and say how it turned out.");
-  }
-});
+// Return on the keyboard would otherwise reload the page.
+$("buy").addEventListener("submit", (event) => event.preventDefault());
 $("token-form").addEventListener("submit", (event) => {
   event.preventDefault();
   localStorage.setItem(TOKEN, $("token").value.trim());
