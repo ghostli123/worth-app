@@ -2,6 +2,11 @@
 
 const PENDING_MS = 10 * 60 * 1000;
 
+/** Whether the repo may not have caught up yet with something the app saved. */
+export function isRecent(savedAt, now) {
+  return now - savedAt < PENDING_MS;
+}
+
 /** Returns cents, or null if the text isn't a price. */
 export function money(text) {
   const clean = text.replace(/[$,\s]/g, "");
@@ -13,9 +18,15 @@ export function dollars(cents) {
   return `${cents < 0 ? "-" : ""}$${text.replace(/\.00$/, "")}`;
 }
 
-export function parseConfig(text) {
-  const config = JSON.parse(text);
-  return { freeMoney: Math.round(config.free_money_per_year * 100), categories: config.categories };
+/** Returns each category's quota for the year, from the text of config.json. */
+export function parseQuotas(text) {
+  return new Map(Object.entries(JSON.parse(text).quotas_per_year)
+    .map(([category, amount]) => [category, Math.round(amount * 100)]));
+}
+
+export function quotasText(quotas) {
+  const amounts = [...quotas].map(([category, cents]) => [category, cents / 100]);
+  return JSON.stringify({ quotas_per_year: Object.fromEntries(amounts) });
 }
 
 function parseCsv(text) {
@@ -40,15 +51,15 @@ export function issueBody({ category, price, date }) {
   return `### Category\n\n${category}\n\n### Price\n\n${price / 100}\n\n### Date\n\n${date}`;
 }
 
-export function total(rows) {
-  return rows.reduce((sum, row) => sum + row.price, 0);
+export function total(amounts) {
+  return [...amounts].reduce((sum, amount) => sum + amount, 0);
 }
 
-/** Returns what was spent in each category, including ones no longer in the settings. */
-export function spentByCategory(rows, categories) {
-  const spent = new Map(categories.map((category) => [category, 0]));
-  for (const { category, price } of rows) spent.set(category, (spent.get(category) ?? 0) + price);
-  return spent;
+/** Returns what is left in each category, including ones that no longer have a quota. */
+export function leftByCategory(rows, quotas) {
+  const left = new Map(quotas);
+  for (const { category, price } of rows) left.set(category, (left.get(category) ?? 0) - price);
+  return left;
 }
 
 /**
@@ -56,7 +67,7 @@ export function spentByCategory(rows, categories) {
  * changes to keep showing until then, dropping any that never arrive.
  */
 export function stillPending(pending, ledger, now) {
-  return pending.filter(({ row, deleted, savedAt }) => now - savedAt < PENDING_MS &&
+  return pending.filter(({ row, deleted, savedAt }) => isRecent(savedAt, now) &&
     (deleted || !ledger.some((saved) => saved.id === row.id)));
 }
 

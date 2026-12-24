@@ -1,11 +1,12 @@
 import {
-  dollars, issueBody, money, parseConfig, parseLedger, spentByCategory, stillPending, total,
-  withPending,
+  dollars, isRecent, issueBody, leftByCategory, money, parseLedger, parseQuotas, quotasText,
+  stillPending, total, withPending,
 } from "./ledger.js";
 
 const API = "https://api.github.com/repos/ghostli123/worth";
 const TOKEN = "worth.token";
 const PENDING = "worth.pending";
+const PENDING_QUOTAS = "worth.pending-quotas";
 const ERRORS = {
   401: "GitHub rejected the token. It may have expired, so create a new one.",
   403: "The token needs two permissions: Contents (read) and Issues (read and write).",
@@ -13,7 +14,7 @@ const ERRORS = {
 };
 
 const $ = (id) => document.getElementById(id);
-let config = null;
+let quotas = new Map();
 let ledger = [];
 
 async function api(path, body) {
@@ -67,26 +68,31 @@ async function run(action) {
   }
 }
 
+/** Shows one screen and hides the others. */
+function show(id) {
+  for (const screen of ["install", "setup", "home", "manage"]) $(screen).hidden = screen !== id;
+  scrollTo(0, 0);
+}
+
 /**
  * Asks for the token only in the installed app, which has its own storage. In
  * Safari, scripts on other ghostli123.github.io pages could read the token.
  */
 function showSetup() {
   const installed = navigator.standalone || matchMedia("(display-mode: standalone)").matches;
-  $("home").hidden = true;
-  $("install").hidden = installed;
-  $("setup").hidden = !installed;
+  show(installed ? "setup" : "install");
 }
 
 async function load() {
   const [configText, ledgerText] = await Promise.all(
     [api("/contents/config.json"), api("/contents/ledger.csv")]);
-  config = parseConfig(configText);
+  const saved = JSON.parse(localStorage.getItem(PENDING_QUOTAS));
+  quotas = parseQuotas(saved && isRecent(saved.savedAt, Date.now()) ? saved.text : configText);
   ledger = parseLedger(ledgerText);
   localStorage.setItem(PENDING, JSON.stringify(stillPending(getPending(), ledger, Date.now())));
-  $("setup").hidden = true;
-  $("home").hidden = false;
   render();
+  // Coming back from another app shouldn't throw away unsaved quotas.
+  if ($("manage").hidden) show("home");
 }
 
 function element(tag, props = {}, ...children) {
@@ -105,21 +111,26 @@ function today() {
 function render() {
   const year = today().slice(0, 4);
   const rows = withPending(ledger, getPending()).filter((row) => row.date.startsWith(year));
-  const spent = total(rows);
-  $("free").textContent = dollars(config.freeMoney - spent);
-  $("free-total").textContent = `of ${dollars(config.freeMoney)} free money left in ${year}`;
+  const left = leftByCategory(rows, quotas);
+  $("free").textContent = dollars(total(left.values()));
+  $("free-total").textContent =
+    `of ${dollars(total(quotas.values()))} free money left in ${year}`;
 
-  $("categories").replaceChildren(...config.categories.map((category) => element("button", {
+  $("categories").replaceChildren(...[...quotas.keys()].map((category) => element("button", {
     type: "button",
     textContent: category,
     onclick: () => run(() => save(category)),
   })));
 
-  $("spent").replaceChildren(...[...spentByCategory(rows, config.categories)].map(
-    ([category, amount]) => element("li", {},
+  $("left").replaceChildren(...[...left].map(([category, amount]) => {
+    const quota = quotas.get(category) ?? 0;
+    return element("li", { className: amount < 0 ? "over" : "" },
       element("span", { textContent: category }),
-      element("span", { textContent: dollars(amount) }),
-      element("progress", { max: spent || 1, value: amount, ariaLabel: `${category} share` }))));
+      element("span", { textContent: `${dollars(amount)} of ${dollars(quota)}` }),
+      element("progress", {
+        max: quota || 1, value: Math.max(amount, 0), ariaLabel: `${category} left`,
+      }));
+  }));
 
   $("history").hidden = !rows.length;
   $("purchases").replaceChildren(...rows.sort((a, b) => b.id - a.id).map((row) => element("li", {},
@@ -162,6 +173,48 @@ async function remove(row) {
   return `Deleted: ${describe(row)}`;
 }
 
+function readQuotas() {
+  return new Map([...$("quotas").querySelectorAll("input")]
+    .map((input) => [input.name, money(input.value)]));
+}
+
+function renderQuotaTotal() {
+  $("quota-total").textContent = `Total: ${dollars(total(readQuotas().values()))} a year`;
+}
+
+function editQuotas() {
+  $("quotas").replaceChildren(...[...quotas].map(([category, amount]) => element("label", {},
+    category,
+    element("input", { name: category, inputMode: "decimal", value: dollars(amount) }))));
+  renderQuotaTotal();
+  $("message").textContent = "";
+  show("manage");
+}
+
+async function saveQuotas() {
+  const edited = readQuotas();
+  for (const [category, amount] of edited) {
+    if (amount === null) throw new Error(`Check the amount for ${category}.`);
+  }
+  const text = quotasText(edited);
+  await api("/issues", { title: "Settings", body: `### Settings\n\n${text}` });
+  localStorage.setItem(PENDING_QUOTAS, JSON.stringify({ text, savedAt: Date.now() }));
+  quotas = edited;
+  render();
+  show("home");
+  return "Quotas saved";
+}
+
+$("edit").addEventListener("click", editQuotas);
+$("cancel").addEventListener("click", () => {
+  $("message").textContent = "";
+  show("home");
+});
+$("quota-form").addEventListener("input", renderQuotaTotal);
+$("quota-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  run(saveQuotas);
+});
 // Return on the keyboard would otherwise reload the page.
 $("buy").addEventListener("submit", (event) => event.preventDefault());
 $("token-form").addEventListener("submit", (event) => {

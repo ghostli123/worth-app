@@ -53,8 +53,11 @@
       </form>
 
       <section class="card">
-        <h2>Spent by category</h2>
-        <ul id="spent"></ul>
+        <div class="heading">
+          <h2>Left in each category</h2>
+          <button id="edit" type="button" class="plain">Edit quotas</button>
+        </div>
+        <ul id="left"></ul>
       </section>
 
       <section id="history" class="card" hidden>
@@ -62,6 +65,17 @@
         <ul id="purchases"></ul>
       </section>
     </div>
+
+    <section id="manage" hidden>
+      <h1>Yearly quotas</h1>
+      <p>How much you can freely spend in each category in a year.</p>
+      <form id="quota-form" class="card" autocomplete="off">
+        <div id="quotas"></div>
+        <p id="quota-total"></p>
+        <button>Save</button>
+      </form>
+      <button id="cancel" type="button" class="plain">Cancel</button>
+    </section>
   </main>
   <p id="message" role="status"></p>
 </body>

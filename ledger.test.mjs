@@ -7,37 +7,43 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import {
-  dollars, issueBody, money, parseConfig, parseLedger, spentByCategory, stillPending, total,
-  withPending,
+  dollars, issueBody, leftByCategory, money, parseLedger, parseQuotas, quotasText, stillPending,
+  total, withPending,
 } from "./ledger.js";
 
 const WORTH_DIR = process.env.WORTH_DIR ?? new URL("../worth", import.meta.url).pathname;
 
 test("buy.py records what the app saves", () => {
-  const { categories } = parseConfig(readFileSync(`${WORTH_DIR}/config.json`, "utf8"));
+  const quotas = parseQuotas(readFileSync(`${WORTH_DIR}/config.json`, "utf8"));
+  const categories = [...quotas.keys()];
+  const newQuotas = new Map([...quotas].map(([category], i) => [category, i * 123456]));
   const purchases = [35000, 1999, 50, 123456789].map((price, i) => (
     { category: categories[i], price, date: `2026-12-0${i + 1}` }));
   const events = purchases.map((purchase, i) => (
     { issue: { number: i + 1, created_at: "2027-01-01T03:00:00Z", body: issueBody(purchase) } }));
   events.push({ issue: { number: 2 }, comment: { body: "delete" } });
-  const ledger = execFileSync("python3", ["-c", `
+  events.push({ issue: { number: 5, body: `### Settings\n\n${quotasText(newQuotas)}` } });
+  const [ledger, config] = JSON.parse(execFileSync("python3", ["-c", `
 import json, sys, tempfile
 from pathlib import Path
 import buy
-buy.LEDGER = Path(tempfile.mkdtemp()) / "ledger.csv"
+tmp = Path(tempfile.mkdtemp())
+(tmp / "config.json").write_text(buy.CONFIG.read_text())
+buy.LEDGER, buy.CONFIG = tmp / "ledger.csv", tmp / "config.json"
 buy.save_ledger([])
 for event in json.load(sys.stdin):
     assert buy.handle_event(event) == ""
-print(buy.LEDGER.read_text(), end="")
+print(json.dumps([buy.LEDGER.read_text(), buy.CONFIG.read_text()]))
 `], {
     cwd: WORTH_DIR,
     input: JSON.stringify(events),
     encoding: "utf8",
     env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1" },
-  });
+  }));
   const expected = purchases.map((purchase, i) => ({ id: String(i + 1), ...purchase }));
   expected.splice(1, 1);
   assert.deepEqual(parseLedger(ledger), expected);
+  assert.deepEqual([...parseQuotas(config)], [...newQuotas]);
 });
 
 test("reads and writes prices", () => {
@@ -49,11 +55,11 @@ test("reads and writes prices", () => {
   assert.equal(dollars(-1950), "-$19.50");
 });
 
-test("adds up spending, including removed categories", () => {
+test("works out what is left, including removed categories", () => {
   const rows = parseLedger('id,date,category,price\n1,2026-01-01,Food,10.50\n2,2026-01-02,"Books, music",5.00\n3,2026-01-03,Food,1.00\n');
-  assert.equal(total(rows), 1650);
-  assert.deepEqual([...spentByCategory(rows, ["Food", "Travel"])],
-    [["Food", 1150], ["Travel", 0], ["Books, music", 500]]);
+  const left = leftByCategory(rows, new Map([["Food", 1000], ["Travel", 2000]]));
+  assert.deepEqual([...left], [["Food", -150], ["Travel", 2000], ["Books, music", -500]]);
+  assert.equal(total(left.values()), 1350);
   assert.deepEqual(parseLedger("id,date,category,price\n"), []);
 });
 
