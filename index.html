@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; manifest-src 'self'; connect-src https://api.github.com; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Worth">
+  <title>Worth</title>
+  <link rel="apple-touch-icon" href="icon-180.png">
+  <link rel="icon" href="icon.svg">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <main>
+    <section id="install" hidden>
+      <h1>Add Worth to your Home Screen</h1>
+      <ol>
+        <li>Tap Share in Safari.</li>
+        <li>Tap <strong>Add to Home Screen</strong>, then <strong>Add</strong>.</li>
+        <li>Open Worth from your Home Screen.</li>
+      </ol>
+    </section>
+
+    <section id="setup" hidden>
+      <h1>Connect to GitHub</h1>
+      <p>You only need to do this once a year, when the token expires.</p>
+      <ol>
+        <li><a href="https://github.com/settings/personal-access-tokens/new?name=Worth+app&amp;target_name=ghostli123&amp;expires_in=365&amp;contents=read&amp;issues=write" target="_blank" rel="noopener">Create a token</a> on GitHub.</li>
+        <li>Under Repository access, choose <strong>Only select repositories</strong>, then <strong>worth</strong>.</li>
+        <li>Check the permissions: <strong>Contents</strong> is read-only, <strong>Issues</strong> is read and write.</li>
+        <li>Generate it, copy it, and paste it here.</li>
+      </ol>
+      <form id="token-form">
+        <input id="token" type="password" aria-label="GitHub token" placeholder="github_pat_…" autocomplete="off" required>
+        <button class="primary">Connect</button>
+      </form>
+    </section>
+
+    <div id="home" hidden>
+      <header>
+        <p id="free"></p>
+        <p id="free-total"></p>
+      </header>
+
+      <form id="buy" class="card" autocomplete="off">
+        <input name="item" aria-label="What do you want to buy?" placeholder="What do you want to buy?" maxlength="200" required>
+        <div class="prices">
+          <label>Price <input name="price" inputmode="decimal" placeholder="$350"></label>
+          <label>Regular price <input name="regular" inputmode="decimal" placeholder="If you know it"></label>
+        </div>
+        <fieldset>
+          <legend>Category</legend>
+          <div id="categories" class="choices"></div>
+        </fieldset>
+        <fieldset>
+          <legend>If you didn't know the regular price, would you pay this?</legend>
+          <div class="choices">
+            <label><input type="radio" name="worth-it" value="Yes"><span>Yes</span></label>
+            <label><input type="radio" name="worth-it" value="No"><span>No</span></label>
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>Would a cheaper option make you just as happy?</legend>
+          <div class="choices">
+            <label><input type="radio" name="substitute" value="Yes"><span>Yes</span></label>
+            <label><input type="radio" name="substitute" value="No"><span>No</span></label>
+          </div>
+        </fieldset>
+        <div id="verdict" aria-live="polite" hidden>
+          <strong id="verdict-name"></strong>
+          <p id="verdict-reason"></p>
+        </div>
+        <button id="save" class="primary" hidden>Save</button>
+      </form>
+
+      <section id="open" class="card" hidden>
+        <h2>How did it turn out?</h2>
+        <ul id="open-list"></ul>
+      </section>
+
+      <section class="card">
+        <h2>For paying above the regular price</h2>
+        <ul id="funds"></ul>
+      </section>
+
+      <button id="forget" type="button">Disconnect from GitHub</button>
+    </div>
+  </main>
+  <p id="message" role="status"></p>
+</body>
+</html>

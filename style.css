@@ -1,0 +1,106 @@
+:root {
+  color-scheme: light dark;
+  --page: light-dark(#f2f2f7, #000);
+  --card: light-dark(#fff, #1c1c1e);
+  --field: light-dark(#f2f2f7, #2c2c2e);
+  --text: light-dark(#1c1c1e, #f2f2f7);
+  --muted: light-dark(#636366, #aeaeb2);
+  --accent: #14784a;
+}
+
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+
+body {
+  background: var(--page);
+  color: var(--text);
+  font: 17px/1.4 -apple-system, system-ui, sans-serif;
+  padding: calc(env(safe-area-inset-top) + 16px) 16px calc(env(safe-area-inset-bottom) + 72px);
+}
+
+main { max-width: 480px; margin: 0 auto; }
+h1 { font-size: 28px; margin-bottom: 8px; }
+h2 { font-size: 17px; margin-bottom: 12px; }
+ol { padding-left: 24px; margin: 16px 0; }
+ol li { margin-bottom: 12px; }
+ul { list-style: none; padding: 0; }
+a { color: light-dark(var(--accent), #4cc38a); }
+
+header { text-align: center; margin: 8px 0 20px; }
+#free { font-size: 44px; font-weight: 700; line-height: 1.1; }
+#free-total { color: var(--muted); }
+
+.card { background: var(--card); border-radius: 16px; padding: 16px; margin-bottom: 16px; }
+
+/* Below 16px, iOS zooms the page when a field is tapped. */
+input:not([type="radio"]) {
+  width: 100%;
+  min-height: 48px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--field);
+  color: var(--text);
+  font: inherit;
+}
+
+#setup #token { background: var(--card); }
+
+.prices { display: flex; gap: 12px; margin-top: 12px; }
+.prices label { flex: 1; min-width: 0; color: var(--muted); font-size: 15px; }
+.prices input { margin-top: 4px; font-size: 17px; }
+
+fieldset { border: 0; padding: 0; margin-top: 16px; }
+legend { padding: 0; margin-bottom: 8px; }
+
+.choices { display: flex; flex-wrap: wrap; gap: 8px; }
+.choices label { position: relative; flex: 1 0 auto; }
+.choices input { position: absolute; opacity: 0; }
+.choices span, button {
+  display: block;
+  min-height: 44px;
+  padding: 10px 14px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--field);
+  color: var(--text);
+  font: inherit;
+  text-align: center;
+}
+.choices button { flex: 1; }
+.choices input:checked + span { background: var(--accent); color: #fff; }
+.choices input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+button.primary { width: 100%; margin-top: 12px; background: var(--accent); color: #fff; font-weight: 600; }
+.busy button { opacity: 0.5; pointer-events: none; }
+
+#verdict { margin-top: 20px; padding: 14px 16px; border-radius: 12px; color: #fff; background: #9a5b00; }
+#verdict[data-verdict="BUY"] { background: var(--accent); }
+#verdict[data-verdict="SKIP"] { background: #b3261e; }
+#verdict[data-verdict="RESEARCH"] { background: #2459b3; }
+#verdict-name { font-size: 28px; }
+
+#open-list li + li, #funds li + li { margin-top: 16px; }
+#open-list strong { display: block; overflow-wrap: anywhere; }
+#open-list li > span { display: block; color: var(--muted); margin-bottom: 8px; }
+
+#funds li { display: flex; flex-wrap: wrap; justify-content: space-between; }
+#funds span + span { color: var(--muted); }
+progress { appearance: none; width: 100%; height: 8px; margin-top: 6px; border: 0; border-radius: 4px; overflow: hidden; background: var(--field); }
+progress::-webkit-progress-bar { background: var(--field); }
+progress::-webkit-progress-value { background: var(--accent); }
+
+#forget { width: 100%; background: none; color: var(--muted); }
+
+#message:not(:empty) {
+  position: fixed;
+  left: 16px;
+  right: 16px;
+  bottom: calc(env(safe-area-inset-bottom) + 12px);
+  max-width: 480px;
+  margin: 0 auto;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: light-dark(#1c1c1e, #f2f2f7);
+  color: light-dark(#fff, #1c1c1e);
+}
