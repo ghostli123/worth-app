@@ -5,6 +5,7 @@ import {
 
 const API = "https://api.github.com/repos/ghostli123/worth";
 const TOKEN = "worth.token";
+const FILES = "worth.files";
 const PENDING = "worth.pending";
 const PENDING_QUOTAS = "worth.pending-quotas";
 const ERRORS = {
@@ -16,6 +17,7 @@ const ERRORS = {
 const $ = (id) => document.getElementById(id);
 let quotas = new Map();
 let ledger = [];
+let notice = "";
 
 async function api(path, body) {
   let response;
@@ -49,6 +51,11 @@ function addPending(change) {
   localStorage.setItem(PENDING, JSON.stringify([...others, { ...change, savedAt: Date.now() }]));
 }
 
+function showError(error) {
+  $("message").textContent = error.message;
+  if (error.badToken) showSetup();
+}
+
 /** Runs one action at a time, then shows the message it returns or what went wrong. */
 async function run(action) {
   if (document.body.classList.contains("busy")) return;
@@ -61,8 +68,7 @@ async function run(action) {
       if ($("message").textContent === done) $("message").textContent = "";
     }, 3000);
   } catch (error) {
-    $("message").textContent = error.message;
-    if (error.badToken) showSetup();
+    showError(error);
   } finally {
     document.body.classList.remove("busy");
   }
@@ -84,15 +90,32 @@ function showSetup() {
 }
 
 async function load() {
-  const [configText, ledgerText] = await Promise.all(
-    [api("/contents/config.json"), api("/contents/ledger.csv")]);
+  const files = await Promise.all([api("/contents/config.json"), api("/contents/ledger.csv")]);
+  localStorage.setItem(FILES, JSON.stringify(files));
+  showFiles(files);
+}
+
+/** Loads in the background, so it never blocks saving a purchase. */
+async function refresh() {
+  try {
+    await load();
+    // Clears its own message, but not one about a purchase.
+    if ($("message").textContent === notice) $("message").textContent = "";
+    notice = "";
+  } catch (error) {
+    notice = error.message;
+    showError(error);
+  }
+}
+
+function showFiles([configText, ledgerText]) {
   const saved = JSON.parse(localStorage.getItem(PENDING_QUOTAS));
   quotas = parseQuotas(saved && isRecent(saved.savedAt, Date.now()) ? saved.text : configText);
   ledger = parseLedger(ledgerText);
   localStorage.setItem(PENDING, JSON.stringify(stillPending(getPending(), ledger, Date.now())));
   render();
-  // Coming back from another app shouldn't throw away unsaved quotas.
-  if ($("manage").hidden) show("home");
+  // A refresh shouldn't throw away unsaved quotas.
+  if ($("manage").hidden && $("home").hidden) show("home");
 }
 
 function element(tag, props = {}, ...children) {
@@ -116,20 +139,15 @@ function render() {
   $("free-total").textContent =
     `of ${dollars(total(quotas.values()))} free money left in ${year}`;
 
-  $("categories").replaceChildren(...[...quotas.keys()].map((category) => element("button", {
-    type: "button",
-    textContent: category,
-    onclick: () => run(() => save(category)),
-  })));
-
-  $("left").replaceChildren(...[...left].map(([category, amount]) => {
-    const quota = quotas.get(category) ?? 0;
-    return element("li", { className: amount < 0 ? "over" : "" },
-      element("span", { textContent: category }),
-      element("span", { textContent: `${dollars(amount)} of ${dollars(quota)}` }),
-      element("progress", {
-        max: quota || 1, value: Math.max(amount, 0), ariaLabel: `${category} left`,
-      }));
+  $("categories").replaceChildren(...[...quotas.keys()].map((category) => {
+    const whole = Math.floor(left.get(category) / 100) * 100;
+    return element("button", {
+      type: "button",
+      className: whole < 0 ? "over" : "",
+      onclick: () => run(() => save(category)),
+    },
+    element("strong", { textContent: category }),
+    element("span", { textContent: whole < 0 ? `${dollars(-whole)} over` : `${dollars(whole)} left` }));
   }));
 
   $("history").hidden = !rows.length;
@@ -215,6 +233,10 @@ $("quota-form").addEventListener("submit", (event) => {
   event.preventDefault();
   run(saveQuotas);
 });
+// Clears an old error, such as a missing price.
+$("buy").addEventListener("input", () => {
+  $("message").textContent = "";
+});
 // Return on the keyboard would otherwise reload the page.
 $("buy").addEventListener("submit", (event) => event.preventDefault());
 $("token-form").addEventListener("submit", (event) => {
@@ -224,8 +246,18 @@ $("token-form").addEventListener("submit", (event) => {
   run(load);
 });
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && localStorage.getItem(TOKEN)) run(load);
+  if (!document.hidden && localStorage.getItem(TOKEN)) refresh();
 });
 
-if (localStorage.getItem(TOKEN)) run(load);
-else showSetup();
+if (localStorage.getItem(TOKEN)) {
+  const files = JSON.parse(localStorage.getItem(FILES));
+  if (files) showFiles(files);
+  else $("message").textContent = notice = "Loading…";
+  refresh();
+} else {
+  showSetup();
+}
+
+navigator.serviceWorker?.register("sw.js");
+// By now this page has all its files, so the saved copy is safe to replace.
+addEventListener("load", () => navigator.serviceWorker?.controller?.postMessage("update"));

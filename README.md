@@ -10,6 +10,8 @@ This repo has only the app. The settings and purchases stay in a private repo, `
 2. Tap Share, then **Add to Home Screen**.
 3. Open Worth from the Home Screen and follow the steps to connect it.
 
+The app opens from a copy saved on the phone, so an update shows the second time it is opened.
+
 ## Develop
 
 The tests check that `buy.py` in the `worth` repo understands what the app saves, so they need `worth` checked out next to this repo.

@@ -62,20 +62,15 @@ button.plain { background: none; color: light-dark(var(--accent), #4cc38a); }
 #token-form button { width: 100%; margin-top: 12px; }
 
 #buy label, #buy p { color: var(--muted); font-size: 15px; }
-#buy p { margin: 16px 0 8px; }
 #categories { display: flex; flex-wrap: wrap; gap: 8px; }
-#categories button { flex: 1 0 30%; min-height: 56px; }
+#categories button { flex: 1 0 30%; min-height: 64px; padding: 8px 4px; }
+#categories .over { background: #b3261e; }
+#categories strong, #categories span { display: block; }
+#categories span { font-size: 13px; font-weight: 400; }
 
-.heading { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
-.heading h2 { margin: 0; }
-.heading button { padding-right: 0; }
-#left li { display: flex; flex-wrap: wrap; justify-content: space-between; }
-#left li + li { margin-top: 16px; }
-#left span + span, #purchases span + span { color: var(--muted); }
-#left .over span + span { color: var(--red); }
-progress { appearance: none; width: 100%; height: 8px; margin-top: 6px; border: 0; border-radius: 4px; overflow: hidden; background: var(--field); }
-progress::-webkit-progress-bar { background: var(--field); }
-progress::-webkit-progress-value { background: var(--accent); }
+.heading { display: flex; align-items: center; justify-content: space-between; margin: 8px 0 4px; }
+.heading button { padding-right: 0; font-size: 15px; }
+#purchases span + span { color: var(--muted); }
 
 #purchases li { display: flex; align-items: center; gap: 12px; }
 #purchases span:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
