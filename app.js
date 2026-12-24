@@ -213,11 +213,6 @@ $("token-form").addEventListener("submit", (event) => {
   $("token").value = "";
   run(load);
 });
-$("forget").addEventListener("click", () => {
-  localStorage.removeItem(TOKEN);
-  $("message").textContent = "";
-  showSetup();
-});
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && localStorage.getItem(TOKEN)) run(load);
 });
