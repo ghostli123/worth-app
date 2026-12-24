@@ -66,7 +66,7 @@ export function freeMoneyLeft(rows, config, year) {
 export function decide({ price, regular, worthIt, substitute, category }, left, config) {
   const extra = premium({ price, regular });
   if (!worthIt) {
-    return ["SKIP", "You wouldn't pay this even without knowing the regular price."];
+    return ["SKIP", "It isn't worth this price to you."];
   }
   if (price <= config.noThinkLimit) {
     return ["BUY", `It's within your ${dollars(config.noThinkLimit)} no-think limit. ` +
@@ -87,6 +87,7 @@ export function decide({ price, regular, worthIt, substitute, category }, left, 
     return ["BUY", `It's worth the price to you. The extra ${dollars(extra)} comes out of your ` +
       `${category} fund, which exists for exactly this.`];
   }
+  if (regular === null) return ["BUY", "It's worth the price to you."];
   return ["BUY", "It's worth the price to you, and you aren't paying extra."];
 }
 

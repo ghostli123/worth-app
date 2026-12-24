@@ -145,19 +145,18 @@ function render() {
 function readForm() {
   const form = new FormData($("buy"));
   const price = money(form.get("price"));
+  if (price === null) return null;
+  if (price <= config.noThinkLimit) {
+    return { price, regular: null, worthIt: true, substitute: false, small: true };
+  }
+  const category = form.get("category");
+  const want = form.get("want");
   const regularText = form.get("regular").trim();
   const regular = regularText ? money(regularText) : null;
-  const purchase = {
-    category: form.get("category"),
-    price,
-    regular,
-    worthIt: form.get("worth-it") !== "No",
-    substitute: form.get("substitute") === "Yes",
+  if (!category || !want || (regularText && regular === null)) return null;
+  return {
+    category, price, regular, worthIt: want !== "no", substitute: want === "cheaper", small: false,
   };
-  if (price === null || (regularText && regular === null)) return null;
-  const small = purchase.worthIt && price <= config.noThinkLimit;
-  const answered = purchase.category && form.get("worth-it") && form.get("substitute");
-  return small || answered ? { ...purchase, small } : null;
 }
 
 function judge(purchase) {
@@ -168,6 +167,8 @@ function judge(purchase) {
 
 function renderVerdict() {
   const purchase = readForm();
+  const price = money($("price").value);
+  $("questions").hidden = price === null || price <= config.noThinkLimit;
   $("verdict").hidden = !purchase;
   $("save").hidden = !purchase || purchase.small;
   if (!purchase) return;
@@ -194,6 +195,7 @@ async function save() {
     outcome: "",
   });
   $("buy").reset();
+  $("extra").open = false;
   render();
 }
 
@@ -203,9 +205,21 @@ async function rate(row, outcome) {
   render();
 }
 
-$("buy").addEventListener("input", renderVerdict);
+let typing;
+$("buy").addEventListener("input", (event) => {
+  clearTimeout(typing);
+  if (event.target.type === "radio") {
+    // iOS can leave the keyboard open over the verdict.
+    $("price").blur();
+    renderVerdict();
+  } else {
+    // Wait for the whole price, so typing 350 doesn't flash BUY for $3.
+    typing = setTimeout(renderVerdict, 400);
+  }
+});
 $("buy").addEventListener("submit", (event) => {
   event.preventDefault();
+  renderVerdict();
   // Return on the keyboard submits too, even with the Save button hidden.
   if (!$("save").hidden && !document.body.classList.contains("busy")) {
     run(save, "Saved. Come back and say how it turned out.");

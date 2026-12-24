@@ -47,28 +47,25 @@
       </header>
 
       <form id="buy" class="card" autocomplete="off">
-        <div class="prices">
-          <label>Price <input name="price" inputmode="decimal" placeholder="$350"></label>
-          <label>Regular price <input name="regular" inputmode="decimal" placeholder="If you know it"></label>
+        <label class="field">Price <input id="price" name="price" inputmode="decimal" placeholder="$350"></label>
+        <div id="questions" hidden>
+          <fieldset>
+            <legend>Category</legend>
+            <div id="categories" class="choices"></div>
+          </fieldset>
+          <fieldset>
+            <legend>Forget the usual price. Do you want it?</legend>
+            <div class="choices">
+              <label><input type="radio" name="want" value="yes"><span>Yes</span></label>
+              <label><input type="radio" name="want" value="cheaper"><span>Cheaper is fine</span></label>
+              <label><input type="radio" name="want" value="no"><span>No</span></label>
+            </div>
+          </fieldset>
+          <details id="extra">
+            <summary>Costs more than usual?</summary>
+            <label class="field">Regular price <input name="regular" inputmode="decimal" placeholder="$200"></label>
+          </details>
         </div>
-        <fieldset>
-          <legend>Category</legend>
-          <div id="categories" class="choices"></div>
-        </fieldset>
-        <fieldset>
-          <legend>If you didn't know the regular price, would you pay this?</legend>
-          <div class="choices">
-            <label><input type="radio" name="worth-it" value="Yes"><span>Yes</span></label>
-            <label><input type="radio" name="worth-it" value="No"><span>No</span></label>
-          </div>
-        </fieldset>
-        <fieldset>
-          <legend>Would a cheaper option make you just as happy?</legend>
-          <div class="choices">
-            <label><input type="radio" name="substitute" value="Yes"><span>Yes</span></label>
-            <label><input type="radio" name="substitute" value="No"><span>No</span></label>
-          </div>
-        </fieldset>
         <div id="verdict" aria-live="polite" hidden>
           <strong id="verdict-name"></strong>
           <p id="verdict-reason"></p>
