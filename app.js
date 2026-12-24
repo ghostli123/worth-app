@@ -148,7 +148,6 @@ function readForm() {
   const regularText = form.get("regular").trim();
   const regular = regularText ? money(regularText) : null;
   const purchase = {
-    item: form.get("item").trim(),
     category: form.get("category"),
     price,
     regular,
@@ -183,11 +182,16 @@ async function save() {
   const { small, worthIt, substitute, ...purchase } = readForm();
   const [verdict] = judge({ ...purchase, worthIt, substitute });
   const issue = await api("/issues", {
-    title: purchase.item,
+    title: purchase.category,
     body: issueBody({ ...purchase, worthIt, substitute }),
   });
   addPending({
-    ...purchase, verdict, id: String(issue.number), date: issue.created_at.slice(0, 10), outcome: "",
+    ...purchase,
+    verdict,
+    id: String(issue.number),
+    date: issue.created_at.slice(0, 10),
+    item: purchase.category,
+    outcome: "",
   });
   $("buy").reset();
   render();
