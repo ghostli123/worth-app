@@ -18,15 +18,15 @@ export function dollars(cents) {
   return `${cents < 0 ? "-" : ""}$${text.replace(/\.00$/, "")}`;
 }
 
-/** Returns each category's quota for the year, from the text of config.json. */
+/** Returns each category's quota for a week, from the text of config.json. */
 export function parseQuotas(text) {
-  return new Map(Object.entries(JSON.parse(text).quotas_per_year)
+  return new Map(Object.entries(JSON.parse(text).quotas_per_week)
     .map(([category, amount]) => [category, Math.round(amount * 100)]));
 }
 
 export function quotasText(quotas) {
   const amounts = [...quotas].map(([category, cents]) => [category, cents / 100]);
-  return JSON.stringify({ quotas_per_year: Object.fromEntries(amounts) });
+  return JSON.stringify({ quotas_per_week: Object.fromEntries(amounts) });
 }
 
 function parseCsv(text) {
@@ -49,6 +49,13 @@ export function parseLedger(text) {
 /** Writes the purchase the way the issue form in the worth repo does. */
 export function issueBody({ category, price, date }) {
   return `### Category\n\n${category}\n\n### Price\n\n${price / 100}\n\n### Date\n\n${date}`;
+}
+
+/** Returns the Monday of the week a date is in. Dates look like 2026-12-24. */
+export function weekOf(date) {
+  const day = new Date(date);
+  day.setUTCDate(day.getUTCDate() - (day.getUTCDay() + 6) % 7);
+  return day.toISOString().slice(0, 10);
 }
 
 export function total(amounts) {

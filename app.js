@@ -1,13 +1,13 @@
 import {
   dollars, isRecent, issueBody, leftByCategory, money, parseLedger, parseQuotas, quotasText,
-  stillPending, total, withPending,
+  stillPending, total, weekOf, withPending,
 } from "./ledger.js";
 
 const API = "https://api.github.com/repos/ghostli123/worth";
 const TOKEN = "worth.token";
-const FILES = "worth.files";
+const FILES = "worth.weekly-files";
 const PENDING = "worth.pending";
-const PENDING_QUOTAS = "worth.pending-quotas";
+const PENDING_QUOTAS = "worth.pending-weekly-quotas";
 const ERRORS = {
   401: "GitHub rejected the token. It may have expired, so create a new one.",
   403: "The token needs two permissions: Contents (read) and Issues (read and write).",
@@ -18,6 +18,8 @@ const $ = (id) => document.getElementById(id);
 let quotas = new Map();
 let ledger = [];
 let notice = "";
+// Which weeks have been opened or closed by hand.
+const toggled = new Map();
 
 async function api(path, body) {
   let response;
@@ -132,12 +134,12 @@ function today() {
 }
 
 function render() {
-  const year = today().slice(0, 4);
-  const rows = withPending(ledger, getPending()).filter((row) => row.date.startsWith(year));
-  const left = leftByCategory(rows, quotas);
+  const thisWeek = weekOf(today());
+  const weeks = Map.groupBy(withPending(ledger, getPending()), (row) => weekOf(row.date));
+  const left = leftByCategory(weeks.get(thisWeek) ?? [], quotas);
   $("free").textContent = dollars(total(left.values()));
   $("free-total").textContent =
-    `of ${dollars(total(quotas.values()))} free money left in ${year}`;
+    `of ${dollars(total(quotas.values()))} free money left this week`;
 
   $("categories").replaceChildren(...[...quotas.keys()].map((category) => {
     const whole = Math.floor(left.get(category) / 100) * 100;
@@ -150,8 +152,21 @@ function render() {
     element("span", { textContent: whole < 0 ? `${dollars(-whole)} over` : `${dollars(whole)} left` }));
   }));
 
-  $("history").hidden = !rows.length;
-  $("purchases").replaceChildren(...rows.sort((a, b) => b.id - a.id).map((row) => element("li", {},
+  $("history").hidden = !weeks.size;
+  $("weeks").replaceChildren(...[...weeks.keys()].sort().reverse().map((week) => {
+    const rows = weeks.get(week).sort((a, b) => b.id - a.id);
+    const details = element("details", { open: toggled.get(week) ?? week === thisWeek },
+      element("summary", {},
+        element("span", { textContent: week === thisWeek ? "This week" : formatWeek(week) }),
+        element("span", { textContent: dollars(total(rows.map((row) => row.price))) })),
+      element("ul", {}, ...rows.map(renderPurchase)));
+    details.addEventListener("toggle", () => toggled.set(week, details.open));
+    return details;
+  }));
+}
+
+function renderPurchase(row) {
+  return element("li", {},
     element("span", { textContent: describe(row) }),
     element("span", { textContent: formatDate(row.date) }),
     element("button", {
@@ -161,7 +176,7 @@ function render() {
       onclick: () => {
         if (confirm(`Delete ${describe(row)}?`)) run(() => remove(row));
       },
-    }))));
+    }));
 }
 
 function describe({ category, price }) {
@@ -170,6 +185,16 @@ function describe({ category, price }) {
 
 function formatDate(date) {
   return new Date(`${date}T00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+}
+
+/** Returns the week's dates, like Dec 14 – 20, with the year if it isn't this one. */
+function formatWeek(monday) {
+  const start = new Date(`${monday}T00:00`);
+  const end = new Date(start);
+  end.setDate(end.getDate() + 6);
+  const year = end.getFullYear() === new Date().getFullYear() ? undefined : "numeric";
+  return new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year })
+    .formatRange(start, end);
 }
 
 async function save(category) {
@@ -197,7 +222,9 @@ function readQuotas() {
 }
 
 function renderQuotaTotal() {
-  $("quota-total").textContent = `Total: ${dollars(total(readQuotas().values()))} a year`;
+  const week = total(readQuotas().values());
+  $("quota-total").textContent = `Total: ${dollars(week)} a week`;
+  $("quota-year").textContent = `About ${dollars(week * 52)} a year`;
 }
 
 function editQuotas() {

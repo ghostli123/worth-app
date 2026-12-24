@@ -8,7 +8,7 @@ import { test } from "node:test";
 
 import {
   dollars, issueBody, leftByCategory, money, parseLedger, parseQuotas, quotasText, stillPending,
-  total, withPending,
+  total, weekOf, withPending,
 } from "./ledger.js";
 
 const WORTH_DIR = process.env.WORTH_DIR ?? new URL("../worth", import.meta.url).pathname;
@@ -61,6 +61,14 @@ test("works out what is left, including removed categories", () => {
   assert.deepEqual([...left], [["Food", -150], ["Travel", 2000], ["Books, music", -500]]);
   assert.equal(total(left.values()), 1350);
   assert.deepEqual(parseLedger("id,date,category,price\n"), []);
+});
+
+test("starts weeks on Monday", () => {
+  for (const date of ["2026-12-21", "2026-12-24", "2026-12-27"]) {
+    assert.equal(weekOf(date), "2026-12-21");
+  }
+  assert.equal(weekOf("2026-12-20"), "2026-12-14");
+  assert.equal(weekOf("2027-01-01"), "2026-12-28");
 });
 
 test("shows changes until the ledger has them", () => {
