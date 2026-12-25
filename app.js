@@ -248,6 +248,12 @@ function element(tag, props = {}, ...children) {
   return node;
 }
 
+/** Changes the text in its text node, because Safari loses a tap if that is replaced. */
+function setText(node, text) {
+  if (node.firstChild) node.firstChild.data = text;
+  else node.textContent = text;
+}
+
 /** Returns today's date where the phone is, like 2026-12-24. */
 function today() {
   const now = new Date();
@@ -284,11 +290,33 @@ function render() {
   $("history-hint").hidden = !rows.length;
   $("all-weeks").hidden = showsAllWeeks || shown.length <= RECENT_WEEKS;
   if (!showsAllWeeks) shown.splice(RECENT_WEEKS);
-  $("weeks").replaceChildren(...shown.map((week) => renderWeek(
-    week, bought.get(week) ?? [], week < thisWeek && weeks.get(week), week === thisWeek)));
+  renderList($("weeks"), shown.map((week) => ({
+    id: week,
+    rows: bought.get(week) ?? [],
+    left: week < thisWeek && weeks.get(week),
+    isThisWeek: week === thisWeek,
+  })), createWeek, updateWeek);
 }
 
-/** Updates the buttons in place, because replacing one in the middle of a tap loses the tap. */
+/**
+ * Shows an element for each item. Keeps the ones already there, because replacing
+ * one in the middle of a tap loses the tap.
+ */
+function renderList(list, items, create, update) {
+  const existing = new Map([...list.children].map((node) => [node.item.id, node]));
+  const nodes = items.map((item) => {
+    const node = existing.get(item.id) ?? create();
+    node.item = item;
+    update(node);
+    return node;
+  });
+  for (const node of [...list.children]) if (!nodes.includes(node)) node.remove();
+  nodes.forEach((node, i) => {
+    if (list.children[i] !== node) list.insertBefore(node, list.children[i]);
+  });
+}
+
+/** Updates the buttons in place, like renderList. */
 function renderCategories(categories) {
   const names = [...categories.keys()];
   const buttons = $("categories").children;
@@ -302,36 +330,42 @@ function renderCategories(categories) {
   [...categories.values()].forEach(({ left, leftover }, i) => {
     const [, thisWeek, earlier] = buttons[i].children;
     buttons[i].className = left < 0 ? "over" : "";
-    thisWeek.textContent = leftOrOver(wholeDollars(left));
-    earlier.textContent = `+${dollars(wholeDollars(leftover))} leftover`;
+    setText(thisWeek, leftOrOver(wholeDollars(left)));
+    setText(earlier, `+${dollars(wholeDollars(leftover))} leftover`);
   });
 }
 
-/** Shows a week's purchases, and what it left in each category if it is over. */
-function renderWeek(week, rows, left, isThisWeek) {
-  const details = element("details", { open: toggled.get(week) ?? isThisWeek },
-    element("summary", {},
-      element("span", {},
-        isThisWeek ? "This week" : formatWeek(week),
-        element("small", { textContent: `${dollars(total(rows.map((row) => row.price)))} spent` })),
-      element("span", { textContent: left ? leftOrOver(total(left.values())) : "" })));
-  if (left) {
-    const amounts = [...left].map(([category, amount]) => `${category} ${leftOrOver(amount)}`);
-    details.append(element("p", { textContent: amounts.join(", ") }));
-  }
-  // Only draws the purchases of open weeks, so saving stays fast after years of them.
-  const list = element("ul");
-  const drawPurchases = () => {
-    const newestFirst = rows.toReversed().sort((a, b) => b.date.localeCompare(a.date));
-    list.replaceChildren(...newestFirst.map(renderPurchase));
-  };
-  if (details.open) drawPurchases();
-  details.append(list);
+function createWeek() {
+  const details = element("details", {},
+    element("summary", {}, element("span", {}, "", element("small")), element("span")),
+    element("p"),
+    element("ul"));
   details.firstChild.addEventListener("click", () => {
-    toggled.set(week, !details.open);
-    if (!details.open) drawPurchases();
+    toggled.set(details.item.id, !details.open);
+    if (!details.open) renderPurchases(details);
   });
   return details;
+}
+
+/** Shows a week's purchases, and what it left in each category if it is over. */
+function updateWeek(details) {
+  const { id: week, rows, left, isThisWeek } = details.item;
+  const [summary, amounts] = details.children;
+  const [name, sum] = summary.children;
+  setText(name, isThisWeek ? "This week" : formatWeek(week));
+  setText(name.lastChild, `${dollars(total(rows.map((row) => row.price)))} spent`);
+  setText(sum, left ? leftOrOver(total(left.values())) : "");
+  amounts.hidden = !left;
+  amounts.textContent = [...left || []]
+    .map(([category, amount]) => `${category} ${leftOrOver(amount)}`).join(", ");
+  details.open = toggled.get(week) ?? isThisWeek;
+  // Only draws the purchases of open weeks, so saving stays fast after years of them.
+  if (details.open) renderPurchases(details);
+}
+
+function renderPurchases(details) {
+  const newestFirst = details.item.rows.toReversed().sort((a, b) => b.date.localeCompare(a.date));
+  renderList(details.lastChild, newestFirst, createPurchase, updatePurchase);
 }
 
 /** Returns the purchase's date, or what is holding it up. */
@@ -347,11 +381,17 @@ function isStuck(row) {
   return Boolean(change && !change.todo && !isRecent(change.sentAt, Date.now()));
 }
 
-function renderPurchase(row) {
-  return element("li", {},
-    element("button", { type: "button", onclick: () => editPurchase(row) },
-      element("span", { textContent: describe(row) }),
-      element("span", { textContent: status(row) })));
+function createPurchase() {
+  const purchase = element("li", {},
+    element("button", { type: "button", onclick: () => editPurchase(purchase.item) },
+      element("span"), element("span")));
+  return purchase;
+}
+
+function updatePurchase(purchase) {
+  const [description, state] = purchase.firstChild.children;
+  setText(description, describe(purchase.item));
+  setText(state, status(purchase.item));
 }
 
 function describe({ category, price }) {
