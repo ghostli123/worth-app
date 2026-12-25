@@ -17,7 +17,7 @@ const RECENT_WEEKS = 8;
 const SHORT_DATE = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
 const LONG_DATE = new Intl.DateTimeFormat("en-US", { dateStyle: "medium" });
 const OFFLINE = "You're offline. What you save stays on this phone and is sent later.";
-const SENT_LATER = "Offline, so it's sent later.";
+const REJECTED = "Connect again to send what you save.";
 const ERRORS = {
   401: "GitHub rejected the token. It may have expired, so create a new one.",
   403: "The token needs two permissions: Contents (read) and Issues (read and write).",
@@ -86,20 +86,30 @@ function say(text, undo, problem) {
   $("message").textContent = problem ? `${text}\n${problem}` : text;
   $("undo").hidden = !undo;
   $("undo").onclick = undo;
+  $("connect").hidden = true;
   $("toast").hidden = !text;
   if (isConnected()) messageTimer = setTimeout(() => say(""), 6000);
 }
 
 /** Shows an error, below the latest action if that can still be undone. */
 function showError(error) {
-  if (error.badToken) showSetup();
-  if ($("undo").hidden) say(error.message);
-  else say(message, $("undo").onclick, error.message);
+  const canUndo = !$("undo").hidden;
+  let problem = error.message;
+  if (canWait(error)) {
+    const isWaiting = canUndo && pending.some(({ todo }) => todo);
+    if (error.offline) problem = isWaiting ? "Offline, so it's sent later." : OFFLINE;
+    else problem = isWaiting ? "GitHub rejected the token, so it's sent later." : REJECTED;
+  } else if (error.badToken) {
+    showSetup();
+  }
+  if (canUndo) return say(message, $("undo").onclick, problem);
+  say(problem);
+  $("connect").hidden = !(error.badToken && isConnected());
 }
 
-function showOffline() {
-  const isWaiting = !$("undo").hidden && pending.some(({ todo }) => todo);
-  showError(new Error(isWaiting ? SENT_LATER : OFFLINE));
+/** Whether the app works on without GitHub, and sends what is saved later. */
+function canWait(error) {
+  return isConnected() && Boolean(error.offline || error.badToken);
 }
 
 /** Runs one action at a time, then shows the message it returns or what went wrong. */
@@ -151,7 +161,8 @@ async function sendUntilDone() {
     } catch (error) {
       // Tries again at once if something changed meanwhile, such as the phone coming back online.
       if (!sendAgain) {
-        retryTimer = setTimeout(() => send().catch(() => {}), RETRY_MS);
+        // GitHub blocks an account for a while after many tries with a bad token.
+        if (!error.badToken) retryTimer = setTimeout(() => send().catch(() => {}), RETRY_MS);
         throw error;
       }
     }
@@ -234,6 +245,7 @@ function isConnected() {
  */
 function showSetup() {
   const installed = navigator.standalone || matchMedia("(display-mode: standalone)").matches;
+  $("cancel-setup").hidden = !quotaHistory.size;
   show(installed ? "setup" : "install");
 }
 
@@ -255,8 +267,8 @@ async function refresh() {
     // Sending first settles which purchases GitHub has, so none is shown twice.
     await send().finally(load);
   } catch (error) {
-    if (error.offline && isConnected()) showOffline();
-    else showError(error);
+    // Coming back with a new token shouldn't show an error about the old one.
+    if (screen !== "setup") showError(error);
   }
   showUpdate();
 }
@@ -468,7 +480,7 @@ function save(category) {
   showTyped("");
   savedAt = Date.now();
   say(`Saved: ${describe(row)}`, undo);
-  sendNow({ sayIfOffline: true });
+  sendNow({ sayIfWaiting: true });
 }
 
 function add({ date, category, price }) {
@@ -491,14 +503,13 @@ function remove(row) {
 }
 
 /** Sends in the background. */
-async function sendNow({ sayIfOffline = false } = {}) {
+async function sendNow({ sayIfWaiting = false } = {}) {
   const sent = send();
   render();
   try {
     await sent;
   } catch (error) {
-    if (!error.offline) showError(error);
-    else if (sayIfOffline) showOffline();
+    if (sayIfWaiting || !canWait(error)) showError(error);
   }
 }
 
@@ -604,7 +615,7 @@ function saveQuotas() {
   quotaHistory.set(week, edited);
   show("home");
   say(removed.length ? `Quotas saved. Removed: ${removed.join(", ")}` : "Quotas saved");
-  sendNow({ sayIfOffline: true });
+  sendNow({ sayIfWaiting: true });
 }
 
 $("all-weeks").addEventListener("click", () => {
@@ -612,6 +623,10 @@ $("all-weeks").addEventListener("click", () => {
   render();
 });
 $("edit").addEventListener("click", editQuotas);
+$("connect").addEventListener("click", () => {
+  say("");
+  showSetup();
+});
 $("add-category").addEventListener("click", addCategory);
 for (const button of document.querySelectorAll(".cancel")) {
   button.addEventListener("click", () => {
