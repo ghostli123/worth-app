@@ -30,6 +30,9 @@ let quotaHistory = new Map();
 let ledger = [];
 // When the ledger was loaded, or 0 if a version that didn't store that saved it.
 let loadedAt = 0;
+// Loads are numbered, because an older one can answer after a newer one was shown.
+let loads = 0;
+let shownLoad = 0;
 // Changes the ledger doesn't have yet. Ones with something todo haven't reached GitHub.
 let pending = JSON.parse(localStorage.getItem(PENDING) ?? "[]");
 // The latest quotas saved here. Ones with todo haven't reached GitHub.
@@ -258,11 +261,17 @@ function showSetup() {
 }
 
 async function load() {
+  const number = ++loads;
   const startedAt = Date.now();
-  const files = await Promise.all([api("/contents/config.json"), api("/contents/ledger.csv")]);
+  const files = await Promise.all([api("/contents/config.json"), api("/contents/ledger.csv")])
+    .catch((error) => {
+      if (number > shownLoad) throw error;
+    });
+  if (number < shownLoad) return;
   files.push(startedAt);
   // The new ledger may already have a purchase whose reply was lost, and would show it twice.
   if (isConnected() && pending.some(({ todo, tried }) => todo === "add" && tried)) return;
+  shownLoad = number;
   localStorage.setItem(FILES, JSON.stringify(files));
   // By now these files have the quotas sent a while ago, or newer ones.
   if (pendingQuotas && !pendingQuotas.todo && !isRecent(pendingQuotas.savedAt, Date.now())) {
@@ -276,6 +285,7 @@ async function refresh() {
   try {
     // Sending first settles which purchases GitHub has, so none is shown twice.
     await send().finally(load);
+    if (message === OFFLINE || message === DOWN) say("");
   } catch (error) {
     // Coming back with a new token shouldn't show an error about the old one.
     if (screen !== "setup") showError(error);
