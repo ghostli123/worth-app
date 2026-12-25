@@ -1,13 +1,13 @@
 import {
-  dollars, isRecent, issueBody, leftByCategory, money, parseLedger, parseQuotas, quotasText,
-  stillPending, total, weekOf, withPending,
+  balances, dollars, isRecent, issueBody, leftByWeek, money, parseLedger, parseQuotas, quotasIn,
+  quotasText, settle, stillPending, total, weekOf, withPending,
 } from "./ledger.js";
 
 const API = "https://api.github.com/repos/ghostli123/worth";
 const TOKEN = "worth.token";
-const FILES = "worth.weekly-files";
+const FILES = "worth.files-3";
 const PENDING = "worth.pending";
-const PENDING_QUOTAS = "worth.pending-weekly-quotas";
+const PENDING_QUOTAS = "worth.pending-quotas-3";
 const ERRORS = {
   401: "GitHub rejected the token. It may have expired, so create a new one.",
   403: "The token needs two permissions: Contents (read) and Issues (read and write).",
@@ -15,7 +15,7 @@ const ERRORS = {
 };
 
 const $ = (id) => document.getElementById(id);
-let quotas = new Map();
+let quotaHistory = new Map();
 let ledger = [];
 let notice = "";
 // Which weeks have been opened or closed by hand.
@@ -112,12 +112,17 @@ async function refresh() {
 
 function showFiles([configText, ledgerText]) {
   const saved = JSON.parse(localStorage.getItem(PENDING_QUOTAS));
-  quotas = parseQuotas(saved && isRecent(saved.savedAt, Date.now()) ? saved.text : configText);
+  quotaHistory = parseQuotas(configText);
+  if (saved && isRecent(saved.savedAt, Date.now())) addQuotas(saved.text);
   ledger = parseLedger(ledgerText);
   localStorage.setItem(PENDING, JSON.stringify(stillPending(getPending(), ledger, Date.now())));
   render();
   // A refresh shouldn't throw away unsaved quotas.
   if ($("manage").hidden && $("home").hidden) show("home");
+}
+
+function addQuotas(text) {
+  quotaHistory = new Map([...quotaHistory, ...parseQuotas(text)]);
 }
 
 function element(tag, props = {}, ...children) {
@@ -133,36 +138,71 @@ function today() {
     .map((part) => String(part).padStart(2, "0")).join("-");
 }
 
+function leftOrOver(amount) {
+  return amount < 0 ? `${dollars(-amount)} over` : `${dollars(amount)} left`;
+}
+
+function wholeDollars(amount) {
+  return Math.floor(amount / 100) * 100;
+}
+
 function render() {
   const thisWeek = weekOf(today());
-  const weeks = Map.groupBy(withPending(ledger, getPending()), (row) => weekOf(row.date));
-  const left = leftByCategory(weeks.get(thisWeek) ?? [], quotas);
-  $("free").textContent = dollars(total(left.values()));
-  $("free-total").textContent =
-    `of ${dollars(total(quotas.values()))} free money left this week`;
+  const rows = withPending(ledger, getPending());
+  const weeks = leftByWeek(rows, quotaHistory, thisWeek);
+  const quotas = quotasIn(thisWeek, quotaHistory);
+  const categories = balances(weeks, [...quotas.keys()], thisWeek);
 
-  $("categories").replaceChildren(...[...quotas.keys()].map((category) => {
-    const whole = Math.floor(left.get(category) / 100) * 100;
-    return element("button", {
+  const all = [...categories.values()];
+  const free = settle({
+    left: total(all.map(({ left }) => left)), leftover: total(all.map(({ leftover }) => leftover)),
+  });
+  $("free").textContent = dollars(free.left);
+  $("free-total").textContent = `of ${dollars(total(quotas.values()))} free money left this week`;
+  $("free-leftover").textContent = `+ ${dollars(free.leftover)} leftover from earlier weeks`;
+
+  renderCategories(categories);
+
+  const bought = Map.groupBy(rows, (row) => weekOf(row.date));
+  const shown = [...new Set([...weeks.keys(), ...bought.keys()])].sort().reverse();
+  $("weeks").replaceChildren(...shown.map((week) =>
+    renderWeek(week, bought.get(week) ?? [], week < thisWeek && weeks.get(week), week === thisWeek)));
+}
+
+/** Updates the buttons in place, because replacing one in the middle of a tap loses the tap. */
+function renderCategories(categories) {
+  const names = [...categories.keys()];
+  const buttons = $("categories").children;
+  if (names.join("\n") !== [...buttons].map((button) => button.value).join("\n")) {
+    $("categories").replaceChildren(...names.map((category) => element("button", {
       type: "button",
-      className: whole < 0 ? "over" : "",
+      value: category,
       onclick: () => run(() => save(category)),
-    },
-    element("strong", { textContent: category }),
-    element("span", { textContent: whole < 0 ? `${dollars(-whole)} over` : `${dollars(whole)} left` }));
-  }));
+    }, element("strong", { textContent: category }), element("span"), element("span"))));
+  }
+  [...categories.values()].forEach(({ left, leftover }, i) => {
+    const [, thisWeek, earlier] = buttons[i].children;
+    buttons[i].className = left < 0 ? "over" : "";
+    thisWeek.textContent = leftOrOver(wholeDollars(left));
+    earlier.textContent = `+${dollars(wholeDollars(leftover))} leftover`;
+  });
+}
 
-  $("history").hidden = !weeks.size;
-  $("weeks").replaceChildren(...[...weeks.keys()].sort().reverse().map((week) => {
-    const rows = weeks.get(week).sort((a, b) => b.id - a.id);
-    const details = element("details", { open: toggled.get(week) ?? week === thisWeek },
-      element("summary", {},
-        element("span", { textContent: week === thisWeek ? "This week" : formatWeek(week) }),
-        element("span", { textContent: dollars(total(rows.map((row) => row.price))) })),
-      element("ul", {}, ...rows.map(renderPurchase)));
-    details.addEventListener("toggle", () => toggled.set(week, details.open));
-    return details;
-  }));
+/** Shows a week's purchases, and what it left in each category if it is over. */
+function renderWeek(week, rows, left, isThisWeek) {
+  const details = element("details", { open: toggled.get(week) ?? isThisWeek },
+    element("summary", {},
+      element("span", {},
+        isThisWeek ? "This week" : formatWeek(week),
+        element("small", { textContent: `${dollars(total(rows.map((row) => row.price)))} spent` })),
+      element("span", { textContent: left ? leftOrOver(total(left.values())) : "" })));
+  if (left) {
+    const amounts = [...left].map(([category, amount]) => `${category} ${leftOrOver(amount)}`);
+    details.append(element("p", { textContent: amounts.join(", ") }));
+  }
+  details.append(element("ul", {}, ...rows.sort((a, b) => b.id - a.id).map(renderPurchase)));
+  details.addEventListener("toggle", () => toggled.set(week, details.open));
+  return details;
 }
 
 function renderPurchase(row) {
@@ -228,6 +268,7 @@ function renderQuotaTotal() {
 }
 
 function editQuotas() {
+  const quotas = quotasIn(weekOf(today()), quotaHistory);
   $("quotas").replaceChildren(...[...quotas].map(([category, amount]) => element("label", {},
     category,
     element("input", { name: category, inputMode: "decimal", value: dollars(amount) }))));
@@ -241,10 +282,10 @@ async function saveQuotas() {
   for (const [category, amount] of edited) {
     if (amount === null) throw new Error(`Check the amount for ${category}.`);
   }
-  const text = quotasText(edited);
+  const text = quotasText(weekOf(today()), edited);
   await api("/issues", { title: "Settings", body: `### Settings\n\n${text}` });
   localStorage.setItem(PENDING_QUOTAS, JSON.stringify({ text, savedAt: Date.now() }));
-  quotas = edited;
+  addQuotas(text);
   render();
   show("home");
   return "Quotas saved";

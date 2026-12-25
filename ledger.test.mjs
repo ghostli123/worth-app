@@ -7,14 +7,15 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import {
-  dollars, issueBody, leftByCategory, money, parseLedger, parseQuotas, quotasText, stillPending,
-  total, weekOf, withPending,
+  balances, dollars, issueBody, leftByCategory, leftByWeek, money, parseLedger, parseQuotas,
+  quotasIn, quotasText, settle, stillPending, total, weekOf, withPending,
 } from "./ledger.js";
 
 const WORTH_DIR = process.env.WORTH_DIR ?? new URL("../worth", import.meta.url).pathname;
 
 test("buy.py records what the app saves", () => {
-  const quotas = parseQuotas(readFileSync(`${WORTH_DIR}/config.json`, "utf8"));
+  const history = parseQuotas(readFileSync(`${WORTH_DIR}/config.json`, "utf8"));
+  const quotas = quotasIn("9999-12-31", history);
   const categories = [...quotas.keys()];
   const newQuotas = new Map([...quotas].map(([category], i) => [category, i * 123456]));
   const purchases = [35000, 1999, 50, 123456789].map((price, i) => (
@@ -22,7 +23,7 @@ test("buy.py records what the app saves", () => {
   const events = purchases.map((purchase, i) => (
     { issue: { number: i + 1, created_at: "2027-01-01T03:00:00Z", body: issueBody(purchase) } }));
   events.push({ issue: { number: 2 }, comment: { body: "delete" } });
-  events.push({ issue: { number: 5, body: `### Settings\n\n${quotasText(newQuotas)}` } });
+  events.push({ issue: { number: 5, body: `### Settings\n\n${quotasText("9999-12-27", newQuotas)}` } });
   const [ledger, config] = JSON.parse(execFileSync("python3", ["-c", `
 import json, sys, tempfile
 from pathlib import Path
@@ -43,7 +44,7 @@ print(json.dumps([buy.LEDGER.read_text(), buy.CONFIG.read_text()]))
   const expected = purchases.map((purchase, i) => ({ id: String(i + 1), ...purchase }));
   expected.splice(1, 1);
   assert.deepEqual(parseLedger(ledger), expected);
-  assert.deepEqual([...parseQuotas(config)], [...newQuotas]);
+  assert.deepEqual(parseQuotas(config), new Map([...history, ["9999-12-27", newQuotas]]));
 });
 
 test("reads and writes prices", () => {
@@ -69,6 +70,36 @@ test("starts weeks on Monday", () => {
   }
   assert.equal(weekOf("2026-12-20"), "2026-12-14");
   assert.equal(weekOf("2027-01-01"), "2026-12-28");
+});
+
+test("carries over what is left, using the quotas each week had", () => {
+  const history = parseQuotas(JSON.stringify({ weekly_quotas: {
+    "2026-12-28": { Food: 300, Events: 50 }, "2026-12-14": { Food: 100, Events: 40 },
+  } }));
+  assert.equal(quotasIn("2026-12-07", history).size, 0);
+  assert.equal(quotasIn("2026-12-21", history).get("Food"), 10000);
+  assert.equal(quotasIn("2027-01-04", history).get("Food"), 30000);
+  const rows = [["2026-12-01", "Food", 99900], ["2026-12-20", "Food", 2500],
+    ["2026-12-21", "Food", 12000], ["2027-01-10", "Events", 6000], ["2027-01-11", "Food", 5]]
+    .map(([date, category, price]) => ({ date, category, price }));
+  const weeks = leftByWeek(rows, history, "2027-01-04");
+  assert.deepEqual([...weeks].map(([week, left]) => [week, ...left.values()]), [
+    ["2026-12-14", 7500, 4000], ["2026-12-21", -2000, 4000],
+    ["2026-12-28", 30000, 5000], ["2027-01-04", 30000, -1000]]);
+  assert.deepEqual(Object.fromEntries(balances(weeks, ["Food", "Events", "New"], "2027-01-04")), {
+    Food: { left: 30000, leftover: 35500 },
+    Events: { left: 0, leftover: 12000 },
+    New: { left: 0, leftover: 0 },
+  });
+});
+
+test("going over uses the leftover first, then later weeks", () => {
+  assert.deepEqual(settle({ left: 5, leftover: 7 }), { left: 5, leftover: 7 });
+  assert.deepEqual(settle({ left: -3, leftover: 7 }), { left: 0, leftover: 4 });
+  assert.deepEqual(settle({ left: -7, leftover: 7 }), { left: 0, leftover: 0 });
+  assert.deepEqual(settle({ left: -9, leftover: 7 }), { left: -2, leftover: 0 });
+  assert.deepEqual(settle({ left: 5, leftover: -2 }), { left: 3, leftover: 0 });
+  assert.deepEqual(settle({ left: 5, leftover: -9 }), { left: -4, leftover: 0 });
 });
 
 test("shows changes until the ledger has them", () => {

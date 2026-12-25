@@ -27,9 +27,9 @@ ol li { margin-bottom: 12px; }
 ul { list-style: none; padding: 0; }
 a { color: light-dark(var(--accent), #4cc38a); }
 
-header { text-align: center; margin: 8px 0 20px; }
+header { text-align: center; margin: 0 0 12px; }
 #free { font-size: 44px; font-weight: 700; line-height: 1.1; }
-#free-total { color: var(--muted); }
+#free-total, #free-leftover { color: var(--muted); }
 
 .card { background: var(--card); border-radius: 16px; padding: 16px; margin-bottom: 16px; }
 
@@ -45,7 +45,7 @@ input {
   font: inherit;
 }
 #token { background: var(--card); }
-#price { min-height: 64px; margin-top: 4px; font-size: 32px; }
+#price { min-height: 56px; margin-top: 4px; font-size: 32px; }
 
 button {
   min-height: 44px;
@@ -63,20 +63,22 @@ button.plain { background: none; color: light-dark(var(--accent), #4cc38a); }
 
 #buy label, #buy p { color: var(--muted); font-size: 15px; }
 #categories { display: flex; flex-wrap: wrap; gap: 8px; }
-#categories button { flex: 1 0 30%; min-height: 64px; padding: 8px 4px; }
+#categories button { flex: 1 0 30%; min-height: 76px; padding: 6px 2px; }
 #categories .over { background: #b3261e; }
 #categories strong, #categories span { display: block; }
-#categories span { font-size: 13px; font-weight: 400; }
+#categories span { font-size: 12px; font-weight: 400; }
 
 .heading { display: flex; align-items: center; justify-content: space-between; margin: 8px 0 4px; }
 .heading button { padding-right: 0; font-size: 15px; }
 
 #history h2 { margin-bottom: 4px; }
-summary { display: flex; align-items: center; min-height: 44px; font-weight: 600; }
+summary { display: flex; align-items: center; min-height: 56px; font-weight: 600; }
 summary::-webkit-details-marker { display: none; }
 summary::before { content: "›"; width: 20px; margin-left: -6px; margin-right: 6px; text-align: center; color: var(--muted); }
 [open] > summary::before { rotate: 90deg; }
 summary span:first-child { flex: 1; }
+small { display: block; color: var(--muted); font-size: 15px; font-weight: 400; }
+#weeks p { padding: 0 0 8px 20px; color: var(--muted); font-size: 15px; }
 #weeks li { display: flex; align-items: center; gap: 12px; padding-left: 20px; }
 #weeks li span:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 #weeks li span + span { color: var(--muted); }

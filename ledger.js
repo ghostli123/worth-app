@@ -18,15 +18,26 @@ export function dollars(cents) {
   return `${cents < 0 ? "-" : ""}$${text.replace(/\.00$/, "")}`;
 }
 
-/** Returns each category's quota for a week, from the text of config.json. */
+/**
+ * Returns the quotas in config.json: a map from the Monday they start on to
+ * each category's amount for a week.
+ */
 export function parseQuotas(text) {
-  return new Map(Object.entries(JSON.parse(text).quotas_per_week)
-    .map(([category, amount]) => [category, Math.round(amount * 100)]));
+  return new Map(Object.entries(JSON.parse(text).weekly_quotas).map(([week, quotas]) => [
+    week,
+    new Map(Object.entries(quotas).map(([name, amount]) => [name, Math.round(amount * 100)])),
+  ]));
 }
 
-export function quotasText(quotas) {
+export function quotasText(week, quotas) {
   const amounts = [...quotas].map(([category, cents]) => [category, cents / 100]);
-  return JSON.stringify({ quotas_per_week: Object.fromEntries(amounts) });
+  return JSON.stringify({ weekly_quotas: { [week]: Object.fromEntries(amounts) } });
+}
+
+/** Returns the quotas that apply in a week. */
+export function quotasIn(week, history) {
+  const start = [...history.keys()].filter((monday) => monday <= week).sort().at(-1);
+  return history.get(start) ?? new Map();
 }
 
 function parseCsv(text) {
@@ -51,11 +62,15 @@ export function issueBody({ category, price, date }) {
   return `### Category\n\n${category}\n\n### Price\n\n${price / 100}\n\n### Date\n\n${date}`;
 }
 
+function addDays(date, days) {
+  const day = new Date(date);
+  day.setUTCDate(day.getUTCDate() + days);
+  return day.toISOString().slice(0, 10);
+}
+
 /** Returns the Monday of the week a date is in. Dates look like 2026-12-24. */
 export function weekOf(date) {
-  const day = new Date(date);
-  day.setUTCDate(day.getUTCDate() - (day.getUTCDay() + 6) % 7);
-  return day.toISOString().slice(0, 10);
+  return addDays(date, -(new Date(date).getUTCDay() + 6) % 7);
 }
 
 export function total(amounts) {
@@ -67,6 +82,35 @@ export function leftByCategory(rows, quotas) {
   const left = new Map(quotas);
   for (const { category, price } of rows) left.set(category, (left.get(category) ?? 0) - price);
   return left;
+}
+
+/** Returns what each week left in each category, from the first quotas through this week. */
+export function leftByWeek(rows, history, thisWeek) {
+  const bought = Map.groupBy(rows, (row) => weekOf(row.date));
+  const weeks = new Map();
+  for (let week = [...history.keys()].sort()[0]; week <= thisWeek; week = addDays(week, 7)) {
+    weeks.set(week, leftByCategory(bought.get(week) ?? [], quotasIn(week, history)));
+  }
+  return weeks;
+}
+
+/**
+ * Going over uses up the leftover from earlier weeks first. If earlier weeks
+ * went over, that comes out of this week.
+ */
+export function settle({ left, leftover }) {
+  if (left >= 0 && leftover >= 0) return { left, leftover };
+  const both = left + leftover;
+  return left < 0 && both > 0 ? { left: 0, leftover: both } : { left: both, leftover: 0 };
+}
+
+/** Returns what is left this week and left over from earlier weeks in each category. */
+export function balances(weeks, categories, thisWeek) {
+  const earlier = [...weeks].filter(([week]) => week < thisWeek).map(([, left]) => left);
+  return new Map(categories.map((category) => [category, settle({
+    left: weeks.get(thisWeek)?.get(category) ?? 0,
+    leftover: total(earlier.map((left) => left.get(category) ?? 0)),
+  })]));
 }
 
 /**

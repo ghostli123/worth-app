@@ -44,6 +44,7 @@
       <header>
         <p id="free"></p>
         <p id="free-total"></p>
+        <p id="free-leftover"></p>
       </header>
 
       <form id="buy" class="card" autocomplete="off">
@@ -55,15 +56,15 @@
         <div id="categories"></div>
       </form>
 
-      <section id="history" class="card" hidden>
-        <h2>Spent each week</h2>
+      <section id="history" class="card">
+        <h2>Each week</h2>
         <div id="weeks"></div>
       </section>
     </div>
 
     <section id="manage" hidden>
       <h1>Weekly quotas</h1>
-      <p>How much you can freely spend in each category in a week. Weeks start on Monday.</p>
+      <p>How much you can freely spend in each category in a week. What you don't spend carries over. Changes count from this week, which started on Monday.</p>
       <form id="quota-form" class="card" autocomplete="off">
         <div id="quotas"></div>
         <p id="quota-total"></p>

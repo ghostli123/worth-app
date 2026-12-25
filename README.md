@@ -1,6 +1,6 @@
 # worth-app
 
-A phone app that records what I buy and shows how much free money is left this week. Type a price, tap a category, and it is saved. Each category has a weekly quota that can be changed in the app. It is a web page made for the iPhone Home Screen.
+A phone app that records what I buy and shows how much free money is left this week. Type a price, tap a category, and it is saved. Each category has a weekly quota that can be changed in the app, and what isn't spent carries over. It is a web page made for the iPhone Home Screen.
 
 This repo has only the app. The settings and purchases stay in a private repo, `ghostli123/worth`, which the app reaches with a GitHub token kept on the phone.
 
