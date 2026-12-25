@@ -23,7 +23,9 @@ test("buy.py records what the app saves", () => {
   const events = purchases.map((purchase, i) => (
     { issue: { number: i + 1, created_at: "2027-01-01T03:00:00Z", body: issueBody(purchase, `key-${i}`) } }));
   events.push({ issue: { number: 2 }, comment: { body: "delete" } });
-  events.push({ issue: { number: 5, body: `### Settings\n\n${quotasText("9999-12-27", newQuotas)}` } });
+  // The app sends two weeks at once if the first couldn't be sent before the next one started.
+  const edited = new Map([["9999-12-20", quotas], ["9999-12-27", newQuotas]]);
+  events.push({ issue: { number: 5, body: `### Settings\n\n${quotasText(edited)}` } });
   const [ledger, config] = JSON.parse(execFileSync("python3", ["-c", `
 import json, sys, tempfile
 from pathlib import Path
@@ -44,7 +46,7 @@ print(json.dumps([buy.LEDGER.read_text(), buy.CONFIG.read_text()]))
   const expected = purchases.map((purchase, i) => ({ id: String(i + 1), ...purchase }));
   expected.splice(1, 1);
   assert.deepEqual(parseLedger(ledger), expected);
-  assert.deepEqual(parseQuotas(config), new Map([...history, ["9999-12-27", newQuotas]]));
+  assert.deepEqual(parseQuotas(config), new Map([...history, ...edited]));
 });
 
 test("reads and writes prices", () => {

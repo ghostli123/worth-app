@@ -16,7 +16,7 @@ const RECENT_WEEKS = 8;
 // Making these is slow, and the list has many dates.
 const SHORT_DATE = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
 const LONG_DATE = new Intl.DateTimeFormat("en-US", { dateStyle: "medium" });
-const OFFLINE = "You're offline. Purchases stay on this phone and are sent later.";
+const OFFLINE = "You're offline. What you save stays on this phone and is sent later.";
 const ERRORS = {
   401: "GitHub rejected the token. It may have expired, so create a new one.",
   403: "The token needs two permissions: Contents (read) and Issues (read and write).",
@@ -28,6 +28,8 @@ let quotaHistory = new Map();
 let ledger = [];
 // Changes the ledger doesn't have yet. Ones with something todo haven't reached GitHub.
 let pending = JSON.parse(localStorage.getItem(PENDING) ?? "[]");
+// The latest quotas saved here. Ones with todo haven't reached GitHub.
+let pendingQuotas = JSON.parse(localStorage.getItem(PENDING_QUOTAS));
 // The promise for the sending in progress.
 let sending = null;
 let sendAgain = false;
@@ -107,6 +109,17 @@ function storePending() {
   localStorage.setItem(PENDING, JSON.stringify(pending));
 }
 
+function storeQuotas(quotas) {
+  pendingQuotas = quotas;
+  localStorage.setItem(PENDING_QUOTAS, JSON.stringify(quotas));
+}
+
+/** Returns the quotas saved here that GitHub may not have yet, by week. */
+function newQuotas() {
+  const isNew = pendingQuotas && (pendingQuotas.todo || isRecent(pendingQuotas.savedAt, Date.now()));
+  return isNew ? parseQuotas(pendingQuotas.text) : new Map();
+}
+
 /** Sends the changes that are only on this phone, and tries again later if some fail. */
 function send() {
   if (sending) sendAgain = true;
@@ -148,7 +161,17 @@ async function sendAll() {
       failed.set(change, error);
     }
   }
+  await sendQuotas();
   if (failed.size) throw failed.values().next().value;
+}
+
+/** Sending the same quotas twice is harmless, so this doesn't look for an earlier try. */
+async function sendQuotas() {
+  const sent = pendingQuotas;
+  if (!sent?.todo) return;
+  await api("/issues", { title: "Settings", body: `### Settings\n\n${sent.text}` });
+  // Newer ones saved meanwhile still have to be sent.
+  if (pendingQuotas === sent) storeQuotas({ text: sent.text, savedAt: Date.now() });
 }
 
 async function sendChange(change) {
@@ -224,9 +247,7 @@ async function refresh() {
 }
 
 function showFiles([configText, ledgerText]) {
-  const saved = JSON.parse(localStorage.getItem(PENDING_QUOTAS));
-  quotaHistory = parseQuotas(configText);
-  if (saved && isRecent(saved.savedAt, Date.now())) addQuotas(saved.text);
+  quotaHistory = new Map([...parseQuotas(configText), ...newQuotas()]);
   ledger = parseLedger(ledgerText);
   pending = stillPending(pending, ledger, Date.now());
   storePending();
@@ -236,10 +257,6 @@ function showFiles([configText, ledgerText]) {
     show("home");
     say("");
   }
-}
-
-function addQuotas(text) {
-  quotaHistory = new Map([...quotaHistory, ...parseQuotas(text)]);
 }
 
 function element(tag, props = {}, ...children) {
@@ -533,18 +550,20 @@ function editQuotas() {
   show("manage");
 }
 
-async function saveQuotas() {
+/** Saves on this phone at once, then sends them, just like a purchase. */
+function saveQuotas() {
   const edited = readQuotas();
   for (const [category, amount] of edited) {
-    if (amount === null) throw new Error(`Check the amount for ${category}.`);
+    if (amount === null) return say(`Check the amount for ${category}.`);
   }
-  const text = quotasText(weekOf(today()), edited);
-  await api("/issues", { title: "Settings", body: `### Settings\n\n${text}` });
-  localStorage.setItem(PENDING_QUOTAS, JSON.stringify({ text, savedAt: Date.now() }));
-  addQuotas(text);
-  render();
+  const week = weekOf(today());
+  // Keeps unsent ones of an earlier week, which that week still uses.
+  const text = quotasText(new Map([...newQuotas(), [week, edited]]));
+  storeQuotas({ text, savedAt: Date.now(), todo: true });
+  quotaHistory.set(week, edited);
   show("home");
-  return "Quotas saved";
+  say("Quotas saved");
+  sendNow({ sayIfOffline: true });
 }
 
 $("all-weeks").addEventListener("click", () => {
@@ -572,7 +591,7 @@ for (const id of ["quotas", "change-form"]) {
 $("quota-form").addEventListener("input", renderQuotaTotal);
 $("quota-form").addEventListener("submit", (event) => {
   event.preventDefault();
-  run(saveQuotas);
+  saveQuotas();
 });
 $("keys").addEventListener("click", ({ target }) => {
   if (!target.value) return;
@@ -609,7 +628,7 @@ function askForUpdate() {
 function showUpdate() {
   const last = Number(sessionStorage.getItem("worth.updated"));
   const isIdle = screen === "home" && $("toast").hidden && !typed &&
-    !pending.some(({ todo }) => todo);
+    !pending.some(({ todo }) => todo) && !pendingQuotas?.todo;
   if (!updated || !isIdle || isRecent(last, Date.now())) return;
   sessionStorage.setItem("worth.updated", Date.now());
   location.reload();

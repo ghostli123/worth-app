@@ -41,9 +41,13 @@ export function parseQuotas(text) {
   ]));
 }
 
-export function quotasText(week, quotas) {
-  const amounts = [...quotas].map(([category, cents]) => [category, cents / 100]);
-  return JSON.stringify({ weekly_quotas: { [week]: Object.fromEntries(amounts) } });
+/** Writes quotas the way parseQuotas reads them. */
+export function quotasText(history) {
+  const weeks = [...history].map(([week, quotas]) => [
+    week,
+    Object.fromEntries([...quotas].map(([name, cents]) => [name, cents / 100])),
+  ]);
+  return JSON.stringify({ weekly_quotas: Object.fromEntries(weeks) });
 }
 
 /** Returns the quotas that apply in a week. */
