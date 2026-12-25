@@ -10,6 +10,8 @@ This repo has only the app. The settings and purchases stay in a private repo, `
 2. Tap Share, then **Add to Home Screen**.
 3. Open Worth from the Home Screen and follow the steps to connect it.
 
+Purchases are saved on the phone at once and sent to GitHub in the background, so it also works offline.
+
 The app opens from a copy saved on the phone, so an update shows the second time it is opened.
 
 ## Develop

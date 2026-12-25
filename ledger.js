@@ -18,6 +18,18 @@ export function dollars(cents) {
   return `${cents < 0 ? "-" : ""}$${text.replace(/\.00$/, "")}`;
 }
 
+/** Returns the typed price after a key on the number pad. Ignores keys that don't fit. */
+export function pressKey(typed, key) {
+  if (key === "back") return typed.slice(0, -1);
+  const next = typed === "0" && key !== "." ? key : typed + key;
+  return /^\d{0,6}(\.\d{0,2})?$/.test(next) ? next : typed;
+}
+
+export function formatTyped(typed) {
+  const [whole, cents] = typed.split(".");
+  return `$${Number(whole).toLocaleString("en-US")}${cents === undefined ? "" : `.${cents}`}`;
+}
+
 /**
  * Returns the quotas in config.json: a map from the Monday they start on to
  * each category's amount for a week.
@@ -57,9 +69,13 @@ export function parseLedger(text) {
   });
 }
 
-/** Writes the purchase the way the issue form in the worth repo does. */
-export function issueBody({ category, price, date }) {
-  return `### Category\n\n${category}\n\n### Price\n\n${price / 100}\n\n### Date\n\n${date}`;
+/**
+ * Writes the purchase the way the issue form in the worth repo does. The key
+ * lets the app recognize a purchase it has already sent.
+ */
+export function issueBody({ category, price, date }, key) {
+  return [["Category", category], ["Price", price / 100], ["Date", date], ["Key", key]]
+    .map(([label, value]) => `### ${label}\n\n${value}`).join("\n\n");
 }
 
 function addDays(date, days) {
@@ -114,12 +130,13 @@ export function balances(weeks, categories, thisWeek) {
 }
 
 /**
- * The ledger takes about half a minute to catch up with the app. Returns the
- * changes to keep showing until then, dropping any that never arrive.
+ * Returns the changes to keep on the phone: ones still to send, and ones the
+ * ledger doesn't have yet. It takes about half a minute to catch up. Drops
+ * sent changes that never arrive.
  */
 export function stillPending(pending, ledger, now) {
-  return pending.filter(({ row, deleted, savedAt }) => isRecent(savedAt, now) &&
-    (deleted || !ledger.some((saved) => saved.id === row.id)));
+  return pending.filter(({ row, deleted, todo, sentAt }) => todo || (isRecent(sentAt, now) &&
+    (deleted || !ledger.some((saved) => saved.id === row.id))));
 }
 
 export function withPending(ledger, pending) {

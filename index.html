@@ -42,19 +42,32 @@
 
     <div id="home" hidden>
       <header>
-        <p id="free"></p>
-        <p id="free-total"></p>
-        <p id="free-leftover"></p>
+        <div>
+          <p id="free"></p>
+          <p id="free-note"></p>
+        </div>
+        <button id="edit" type="button" class="plain">Edit quotas</button>
       </header>
 
-      <form id="buy" class="card" autocomplete="off">
-        <label>Price <input id="price" inputmode="decimal" placeholder="$0"></label>
-        <div class="heading">
-          <p>Tap a category to save</p>
-          <button id="edit" type="button" class="plain">Edit quotas</button>
+      <section class="card">
+        <output id="price"></output>
+        <div id="keys">
+          <button type="button" value="1">1</button>
+          <button type="button" value="2">2</button>
+          <button type="button" value="3">3</button>
+          <button type="button" value="4">4</button>
+          <button type="button" value="5">5</button>
+          <button type="button" value="6">6</button>
+          <button type="button" value="7">7</button>
+          <button type="button" value="8">8</button>
+          <button type="button" value="9">9</button>
+          <button type="button" value="." aria-label="Point">.</button>
+          <button type="button" value="0">0</button>
+          <button type="button" value="back" aria-label="Erase">⌫</button>
         </div>
+        <p id="hint">Then tap a category to save</p>
         <div id="categories"></div>
-      </form>
+      </section>
 
       <section id="history" class="card">
         <h2>Each week</h2>
@@ -64,7 +77,7 @@
 
     <section id="manage" hidden>
       <h1>Weekly quotas</h1>
-      <p>How much you can freely spend in each category in a week. What you don't spend carries over. Changes count from this week, which started on Monday.</p>
+      <p>How much you can freely spend each week. What you don't spend carries over.</p>
       <form id="quota-form" class="card" autocomplete="off">
         <div id="quotas"></div>
         <p id="quota-total"></p>
@@ -74,6 +87,9 @@
       <button id="cancel" type="button" class="plain">Cancel</button>
     </section>
   </main>
-  <p id="message" role="status"></p>
+  <div id="toast" hidden>
+    <p id="message" role="status"></p>
+    <button id="undo" type="button">Undo</button>
+  </div>
 </body>
 </html>

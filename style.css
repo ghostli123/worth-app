@@ -10,6 +10,8 @@
 }
 
 * { box-sizing: border-box; margin: 0; }
+/* Without this, tapping the number pad quickly zooms the page. */
+html { touch-action: manipulation; }
 [hidden] { display: none !important; }
 
 body {
@@ -27,9 +29,10 @@ ol li { margin-bottom: 12px; }
 ul { list-style: none; padding: 0; }
 a { color: light-dark(var(--accent), #4cc38a); }
 
-header { text-align: center; margin: 0 0 12px; }
-#free { font-size: 44px; font-weight: 700; line-height: 1.1; }
-#free-total, #free-leftover { color: var(--muted); }
+header { display: flex; align-items: center; justify-content: space-between; margin: 0 0 12px; }
+#free { font-size: 32px; font-weight: 700; line-height: 1.1; }
+#free-note { color: var(--muted); font-size: 15px; }
+#edit { flex: none; padding-right: 0; font-size: 15px; }
 
 .card { background: var(--card); border-radius: 16px; padding: 16px; margin-bottom: 16px; }
 
@@ -45,7 +48,6 @@ input {
   font: inherit;
 }
 #token { background: var(--card); }
-#price { min-height: 56px; margin-top: 4px; font-size: 32px; }
 
 button {
   min-height: 44px;
@@ -61,15 +63,19 @@ button.plain { background: none; color: light-dark(var(--accent), #4cc38a); }
 .busy button { opacity: 0.5; pointer-events: none; }
 #token-form button { width: 100%; margin-top: 12px; }
 
-#buy label, #buy p { color: var(--muted); font-size: 15px; }
+#price { display: block; font-size: 44px; font-weight: 700; line-height: 1.2; text-align: center; }
+#price.empty { color: var(--muted); }
+#keys { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 8px; }
+#keys button { min-height: clamp(44px, 6.5vh, 58px); padding: 0; background: var(--field); color: var(--text); font-size: 24px; font-weight: 500; }
+#hint { margin: 10px 0 6px; color: var(--muted); font-size: 15px; text-align: center; }
 #categories { display: flex; flex-wrap: wrap; gap: 8px; }
-#categories button { flex: 1 0 30%; min-height: 76px; padding: 6px 2px; }
+#categories button { flex: 1 0 30%; min-height: 72px; padding: 4px 2px; line-height: 1.3; }
 #categories .over { background: #b3261e; }
 #categories strong, #categories span { display: block; }
-#categories span { font-size: 12px; font-weight: 400; }
-
-.heading { display: flex; align-items: center; justify-content: space-between; margin: 8px 0 4px; }
-.heading button { padding-right: 0; font-size: 15px; }
+#categories span { font-size: 15px; font-weight: 400; }
+#categories span + span { font-size: 12px; }
+#keys button, #categories button { -webkit-user-select: none; user-select: none; }
+#keys button:active, #categories button:active { opacity: 0.6; }
 
 #history h2 { margin-bottom: 4px; }
 summary { display: flex; align-items: center; min-height: 56px; font-weight: 600; }
@@ -92,7 +98,10 @@ small { display: block; color: var(--muted); font-size: 15px; font-weight: 400; 
 #quota-year { color: var(--muted); }
 #quota-form button, #cancel { width: 100%; margin-top: 12px; }
 
-#message:not(:empty) {
+#toast {
+  display: flex;
+  align-items: center;
+  gap: 12px;
   position: fixed;
   left: 16px;
   right: 16px;
@@ -104,3 +113,5 @@ small { display: block; color: var(--muted); font-size: 15px; font-weight: 400; 
   background: light-dark(#1c1c1e, #f2f2f7);
   color: light-dark(#fff, #1c1c1e);
 }
+#message { flex: 1; }
+#undo { min-height: 36px; padding: 6px 14px; }

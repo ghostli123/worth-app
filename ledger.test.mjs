@@ -7,8 +7,8 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import {
-  balances, dollars, issueBody, leftByCategory, leftByWeek, money, parseLedger, parseQuotas,
-  quotasIn, quotasText, settle, stillPending, total, weekOf, withPending,
+  balances, dollars, formatTyped, issueBody, leftByCategory, leftByWeek, money, parseLedger,
+  parseQuotas, pressKey, quotasIn, quotasText, settle, stillPending, total, weekOf, withPending,
 } from "./ledger.js";
 
 const WORTH_DIR = process.env.WORTH_DIR ?? new URL("../worth", import.meta.url).pathname;
@@ -21,7 +21,7 @@ test("buy.py records what the app saves", () => {
   const purchases = [35000, 1999, 50, 123456789].map((price, i) => (
     { category: categories[i], price, date: `2026-12-0${i + 1}` }));
   const events = purchases.map((purchase, i) => (
-    { issue: { number: i + 1, created_at: "2027-01-01T03:00:00Z", body: issueBody(purchase) } }));
+    { issue: { number: i + 1, created_at: "2027-01-01T03:00:00Z", body: issueBody(purchase, `key-${i}`) } }));
   events.push({ issue: { number: 2 }, comment: { body: "delete" } });
   events.push({ issue: { number: 5, body: `### Settings\n\n${quotasText("9999-12-27", newQuotas)}` } });
   const [ledger, config] = JSON.parse(execFileSync("python3", ["-c", `
@@ -54,6 +54,20 @@ test("reads and writes prices", () => {
   for (const text of ["", "a lot", "-5", "1.2.3", "1e5"]) assert.equal(money(text), null, text);
   assert.equal(dollars(135000), "$1,350");
   assert.equal(dollars(-1950), "-$19.50");
+});
+
+test("the number pad only makes prices", () => {
+  const type = (keys) => keys.split(" ").reduce(pressKey, "");
+  assert.equal(type("4 5"), "45");
+  assert.equal(type("1 9 . 9 9 9 ."), "19.99");
+  assert.equal(type("0 0 5"), "5");
+  assert.equal(type("0 . 5"), "0.5");
+  assert.equal(type("1 2 back back back"), "");
+  assert.equal(type("1 2 3 4 5 6 7"), "123456");
+  assert.equal(money(type("7 .")), 700);
+  assert.equal(money(type(". 5")), 50);
+  assert.deepEqual(["", "1350", "7.", ".5", "0.50"].map(formatTyped),
+    ["$0", "$1,350", "$7.", "$0.5", "$0.50"]);
 });
 
 test("works out what is left, including removed categories", () => {
@@ -104,8 +118,10 @@ test("going over uses the leftover first, then later weeks", () => {
 
 test("shows changes until the ledger has them", () => {
   const row = { id: "7" };
-  const added = [{ row, savedAt: 1000 }];
-  const deleted = [{ row, deleted: true, savedAt: 1000 }];
+  const added = [{ row, sentAt: 1000 }];
+  const deleted = [{ row, deleted: true, sentAt: 1000 }];
+  const unsent = [{ row, todo: "add" }];
+  assert.deepEqual(stillPending(unsent, [], 1e12), unsent);
   assert.deepEqual(stillPending(added, [], 2000), added);
   assert.deepEqual(stillPending(added, [row], 2000), []);
   // The ledger may not have the purchase yet when it is deleted.

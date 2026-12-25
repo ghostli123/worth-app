@@ -1,6 +1,6 @@
 import {
-  balances, dollars, isRecent, issueBody, leftByWeek, money, parseLedger, parseQuotas, quotasIn,
-  quotasText, settle, stillPending, total, weekOf, withPending,
+  balances, dollars, formatTyped, isRecent, issueBody, leftByWeek, money, parseLedger, parseQuotas,
+  pressKey, quotasIn, quotasText, settle, stillPending, total, weekOf, withPending,
 } from "./ledger.js";
 
 const API = "https://api.github.com/repos/ghostli123/worth";
@@ -8,6 +8,7 @@ const TOKEN = "worth.token";
 const FILES = "worth.files-3";
 const PENDING = "worth.pending";
 const PENDING_QUOTAS = "worth.pending-quotas-3";
+const OFFLINE = "You're offline. Purchases stay on this phone and are sent later.";
 const ERRORS = {
   401: "GitHub rejected the token. It may have expired, so create a new one.",
   403: "The token needs two permissions: Contents (read) and Issues (read and write).",
@@ -17,7 +18,14 @@ const ERRORS = {
 const $ = (id) => document.getElementById(id);
 let quotaHistory = new Map();
 let ledger = [];
-let notice = "";
+// Changes the ledger doesn't have yet. Ones with something todo haven't reached GitHub.
+let pending = JSON.parse(localStorage.getItem(PENDING) ?? "[]");
+let sending = false;
+let typed = "";
+// Whether the price came back from an Undo, so typing starts a new one.
+let restored = false;
+let savedAt = 0;
+let messageTimer;
 // Which weeks have been opened or closed by hand.
 const toggled = new Map();
 
@@ -34,7 +42,9 @@ async function api(path, body) {
       cache: "no-store",
     });
   } catch {
-    throw new Error("Can't reach GitHub. Check your connection and try again.");
+    const error = new Error("Can't reach GitHub. Check your connection and try again.");
+    error.offline = true;
+    throw error;
   }
   if (!response.ok) {
     const error = new Error(ERRORS[response.status] ?? `GitHub returned error ${response.status}.`);
@@ -44,36 +54,81 @@ async function api(path, body) {
   return body ? response.json() : response.text();
 }
 
-function getPending() {
-  return JSON.parse(localStorage.getItem(PENDING) ?? "[]");
-}
-
-function addPending(change) {
-  const others = getPending().filter(({ row }) => row.id !== change.row.id);
-  localStorage.setItem(PENDING, JSON.stringify([...others, { ...change, savedAt: Date.now() }]));
+/** Shows a message for a few seconds, or until the next one if there is nothing else to see. */
+function say(text, undo) {
+  clearTimeout(messageTimer);
+  $("message").textContent = text;
+  $("undo").hidden = !undo;
+  $("undo").onclick = undo;
+  $("toast").hidden = !text;
+  if (!$("home").hidden || !$("manage").hidden) messageTimer = setTimeout(() => say(""), 6000);
 }
 
 function showError(error) {
-  $("message").textContent = error.message;
   if (error.badToken) showSetup();
+  say(error.message);
 }
 
 /** Runs one action at a time, then shows the message it returns or what went wrong. */
 async function run(action) {
   if (document.body.classList.contains("busy")) return;
   document.body.classList.add("busy");
-  $("message").textContent = "";
+  say("");
   try {
-    const done = await action() ?? "";
-    $("message").textContent = done;
-    setTimeout(() => {
-      if ($("message").textContent === done) $("message").textContent = "";
-    }, 3000);
+    say(await action() ?? "");
   } catch (error) {
     showError(error);
   } finally {
     document.body.classList.remove("busy");
   }
+}
+
+function storePending() {
+  localStorage.setItem(PENDING, JSON.stringify(pending));
+}
+
+/** Sends the changes that are only on this phone, one at a time. */
+async function send() {
+  if (sending) return;
+  sending = true;
+  try {
+    let change;
+    while ((change = pending.find(({ todo }) => todo))) {
+      if (change.todo === "add") {
+        await sendPurchase(change);
+      } else {
+        await api(`/issues/${change.row.id}/comments`, { body: "delete" });
+        change.todo = null;
+      }
+      change.sentAt = Date.now();
+      storePending();
+    }
+  } finally {
+    sending = false;
+    render();
+  }
+}
+
+async function sendPurchase(change) {
+  const { row } = change;
+  // An earlier try may have reached GitHub without the app hearing back.
+  let issue = change.tried && await findIssue(row.id);
+  if (!issue && change.tried && change.deleted) {
+    change.todo = null;
+    return;
+  }
+  if (!issue) {
+    change.tried = true;
+    storePending();
+    issue = await api("/issues", { title: describe(row), body: issueBody(row, row.id) });
+  }
+  row.id = String(issue.number);
+  change.todo = change.deleted ? "delete" : null;
+}
+
+async function findIssue(key) {
+  const issues = JSON.parse(await api("/issues?state=all&per_page=100"));
+  return issues.find(({ body }) => body?.includes(key));
 }
 
 /** Shows one screen and hides the others. */
@@ -97,16 +152,13 @@ async function load() {
   showFiles(files);
 }
 
-/** Loads in the background, so it never blocks saving a purchase. */
+/** Catches up with GitHub in the background, so it never blocks saving a purchase. */
 async function refresh() {
   try {
+    if (pending.some(({ todo }) => todo)) await send();
     await load();
-    // Clears its own message, but not one about a purchase.
-    if ($("message").textContent === notice) $("message").textContent = "";
-    notice = "";
   } catch (error) {
-    notice = error.message;
-    showError(error);
+    showError(error.offline && !$("home").hidden ? new Error(OFFLINE) : error);
   }
 }
 
@@ -115,10 +167,14 @@ function showFiles([configText, ledgerText]) {
   quotaHistory = parseQuotas(configText);
   if (saved && isRecent(saved.savedAt, Date.now())) addQuotas(saved.text);
   ledger = parseLedger(ledgerText);
-  localStorage.setItem(PENDING, JSON.stringify(stillPending(getPending(), ledger, Date.now())));
+  pending = stillPending(pending, ledger, Date.now());
+  storePending();
   render();
   // A refresh shouldn't throw away unsaved quotas.
-  if ($("manage").hidden && $("home").hidden) show("home");
+  if ($("manage").hidden && $("home").hidden) {
+    show("home");
+    say("");
+  }
 }
 
 function addQuotas(text) {
@@ -148,7 +204,7 @@ function wholeDollars(amount) {
 
 function render() {
   const thisWeek = weekOf(today());
-  const rows = withPending(ledger, getPending());
+  const rows = withPending(ledger, pending);
   const weeks = leftByWeek(rows, quotaHistory, thisWeek);
   const quotas = quotasIn(thisWeek, quotaHistory);
   const categories = balances(weeks, [...quotas.keys()], thisWeek);
@@ -158,15 +214,14 @@ function render() {
     left: total(all.map(({ left }) => left)), leftover: total(all.map(({ leftover }) => leftover)),
   });
   $("free").textContent = dollars(free.left);
-  $("free-total").textContent = `of ${dollars(total(quotas.values()))} free money left this week`;
-  $("free-leftover").textContent = `+ ${dollars(free.leftover)} leftover from earlier weeks`;
+  $("free-note").textContent = `left this week, +${dollars(free.leftover)} leftover`;
 
   renderCategories(categories);
 
   const bought = Map.groupBy(rows, (row) => weekOf(row.date));
   const shown = [...new Set([...weeks.keys(), ...bought.keys()])].sort().reverse();
-  $("weeks").replaceChildren(...shown.map((week) =>
-    renderWeek(week, bought.get(week) ?? [], week < thisWeek && weeks.get(week), week === thisWeek)));
+  $("weeks").replaceChildren(...shown.map((week) => renderWeek(
+    week, bought.get(week) ?? [], week < thisWeek && weeks.get(week), week === thisWeek)));
 }
 
 /** Updates the buttons in place, because replacing one in the middle of a tap loses the tap. */
@@ -177,7 +232,7 @@ function renderCategories(categories) {
     $("categories").replaceChildren(...names.map((category) => element("button", {
       type: "button",
       value: category,
-      onclick: () => run(() => save(category)),
+      onclick: () => save(category),
     }, element("strong", { textContent: category }), element("span"), element("span"))));
   }
   [...categories.values()].forEach(({ left, leftover }, i) => {
@@ -200,21 +255,25 @@ function renderWeek(week, rows, left, isThisWeek) {
     const amounts = [...left].map(([category, amount]) => `${category} ${leftOrOver(amount)}`);
     details.append(element("p", { textContent: amounts.join(", ") }));
   }
-  details.append(element("ul", {}, ...rows.sort((a, b) => b.id - a.id).map(renderPurchase)));
+  details.append(element("ul", {}, ...rows.toReversed().map(renderPurchase)));
   details.addEventListener("toggle", () => toggled.set(week, details.open));
   return details;
 }
 
 function renderPurchase(row) {
+  const waiting = pending.some((change) => change.row === row && change.todo);
+  const status = sending ? "Sending…" : "Not sent";
   return element("li", {},
     element("span", { textContent: describe(row) }),
-    element("span", { textContent: formatDate(row.date) }),
+    element("span", { textContent: waiting ? status : formatDate(row.date) }),
     element("button", {
       type: "button",
       textContent: "Delete",
       ariaLabel: `Delete ${describe(row)}`,
       onclick: () => {
-        if (confirm(`Delete ${describe(row)}?`)) run(() => remove(row));
+        if (!confirm(`Delete ${describe(row)}?`)) return;
+        say(`Deleted: ${describe(row)}`);
+        remove(row);
       },
     }));
 }
@@ -237,23 +296,58 @@ function formatWeek(monday) {
     .formatRange(start, end);
 }
 
-async function save(category) {
-  const price = money($("price").value);
-  if (!price) throw new Error("Type a price first, like 45 or 19.99.");
-  const purchase = { date: today(), category, price };
-  const issue = await api("/issues", { title: describe(purchase), body: issueBody(purchase) });
-  addPending({ row: { id: String(issue.number), ...purchase } });
-  $("price").value = "";
-  $("price").blur();
-  render();
-  return `Saved: ${describe(purchase)}`;
+function showTyped(text) {
+  typed = text;
+  restored = false;
+  $("price").textContent = formatTyped(typed);
+  $("price").classList.toggle("empty", !typed);
 }
 
-async function remove(row) {
-  await api(`/issues/${row.id}/comments`, { body: "delete" });
-  addPending({ row, deleted: true });
+/** Saves on this phone at once, then sends it. */
+function save(category) {
+  const price = money(typed);
+  if (!price) {
+    // A double tap shouldn't replace the message that has the Undo button.
+    if (Date.now() - savedAt > 1000) say("Type a price first.");
+    return;
+  }
+  const row = { id: crypto.randomUUID(), date: today(), category, price };
+  const undo = () => {
+    remove(row);
+    showTyped(String(price / 100));
+    restored = true;
+    say("Undone. Tap the right category, or type a new price.");
+  };
+  pending.push({ row, todo: "add" });
+  storePending();
+  showTyped("");
+  savedAt = Date.now();
+  say(`Saved: ${describe(row)}`, undo);
+  sendNow(undo);
+}
+
+function remove(row) {
+  const change = pending.find((other) => other.row.id === row.id);
+  if (change?.todo === "add" && change.tried) {
+    change.deleted = true;
+  } else {
+    pending = pending.filter((other) => other !== change);
+    if (change?.todo !== "add") pending.push({ row, deleted: true, todo: "delete" });
+  }
+  storePending();
+  sendNow();
+}
+
+/** Sends in the background. The undo is for the message shown when the phone is offline. */
+async function sendNow(undo) {
+  const sent = send();
   render();
-  return `Deleted: ${describe(row)}`;
+  try {
+    await sent;
+  } catch (error) {
+    if (!error.offline) showError(error);
+    else if (undo) say(OFFLINE, undo);
+  }
 }
 
 function readQuotas() {
@@ -273,7 +367,7 @@ function editQuotas() {
     category,
     element("input", { name: category, inputMode: "decimal", value: dollars(amount) }))));
   renderQuotaTotal();
-  $("message").textContent = "";
+  say("");
   show("manage");
 }
 
@@ -293,20 +387,22 @@ async function saveQuotas() {
 
 $("edit").addEventListener("click", editQuotas);
 $("cancel").addEventListener("click", () => {
-  $("message").textContent = "";
+  say("");
   show("home");
 });
+// Typing replaces the old amount. iOS moves the cursor after focus, so this waits for that.
+$("quotas").addEventListener("focusin", ({ target }) => setTimeout(() => target.select()));
 $("quota-form").addEventListener("input", renderQuotaTotal);
 $("quota-form").addEventListener("submit", (event) => {
   event.preventDefault();
   run(saveQuotas);
 });
-// Clears an old error, such as a missing price.
-$("buy").addEventListener("input", () => {
-  $("message").textContent = "";
+$("keys").addEventListener("click", ({ target }) => {
+  if (!target.value) return;
+  showTyped(pressKey(restored && target.value !== "back" ? "" : typed, target.value));
+  // Clears an old hint, but not a message with the Undo button.
+  if ($("undo").hidden) say("");
 });
-// Return on the keyboard would otherwise reload the page.
-$("buy").addEventListener("submit", (event) => event.preventDefault());
 $("token-form").addEventListener("submit", (event) => {
   event.preventDefault();
   localStorage.setItem(TOKEN, $("token").value.trim());
@@ -316,11 +412,16 @@ $("token-form").addEventListener("submit", (event) => {
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && localStorage.getItem(TOKEN)) refresh();
 });
+addEventListener("online", () => {
+  if (localStorage.getItem(TOKEN)) refresh();
+});
+
+showTyped("");
 
 if (localStorage.getItem(TOKEN)) {
   const files = JSON.parse(localStorage.getItem(FILES));
   if (files) showFiles(files);
-  else $("message").textContent = notice = "Loading…";
+  else say("Loading…");
   refresh();
 } else {
   showSetup();
