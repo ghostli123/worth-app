@@ -37,7 +37,7 @@ header { display: flex; align-items: center; justify-content: space-between; mar
 .card { background: var(--card); border-radius: 16px; padding: 16px; margin-bottom: 16px; }
 
 /* Below 16px, iOS zooms the page when a field is tapped. */
-input {
+input, select {
   width: 100%;
   min-height: 48px;
   padding: 0 12px;
@@ -77,7 +77,8 @@ button.plain { background: none; color: light-dark(var(--accent), #4cc38a); }
 #keys button, #categories button { -webkit-user-select: none; user-select: none; }
 #keys button:active, #categories button:active { opacity: 0.6; }
 
-#history h2 { margin-bottom: 4px; }
+#history h2 { margin-bottom: 0; }
+#history > p { color: var(--muted); font-size: 15px; }
 summary { display: flex; align-items: center; min-height: 56px; font-weight: 600; }
 summary::-webkit-details-marker { display: none; }
 summary::before { content: "›"; width: 20px; margin-left: -6px; margin-right: 6px; text-align: center; color: var(--muted); }
@@ -85,18 +86,21 @@ summary::before { content: "›"; width: 20px; margin-left: -6px; margin-right: 
 summary span:first-child { flex: 1; }
 small { display: block; color: var(--muted); font-size: 15px; font-weight: 400; }
 #weeks p { padding: 0 0 8px 20px; color: var(--muted); font-size: 15px; }
-#weeks li { display: flex; align-items: center; gap: 12px; padding-left: 20px; }
+#weeks li button { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 0 10px 20px; background: none; color: var(--text); font-weight: 400; text-align: left; }
+#weeks li button::after { content: "›"; color: var(--muted); }
 #weeks li span:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 #weeks li span + span { color: var(--muted); }
-#weeks li button { padding-right: 0; background: none; color: var(--red); font-weight: 400; }
 
-#quota-form { margin: 16px 0 8px; }
-#quotas label { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
-#quotas input { width: 150px; text-align: right; }
+#quota-form, #change-form { margin: 16px 0 8px; }
+#quotas label, #change-form label { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+#quotas input, #change-form input, #change-form select { width: 160px; text-align: right; }
+#change-form select, #change-form input[type="date"] { appearance: none; }
+#change-form ::-webkit-date-and-time-value { text-align: right; }
+#delete { color: var(--red); }
 #quota-total, #quota-year { text-align: right; }
 #quota-total { font-weight: 600; }
 #quota-year { color: var(--muted); }
-#quota-form button, #cancel { width: 100%; margin-top: 12px; }
+#quota-form button, #change-form button, #delete, .cancel { width: 100%; margin-top: 12px; }
 
 #toast {
   display: flex;

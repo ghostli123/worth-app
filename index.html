@@ -71,6 +71,7 @@
 
       <section id="history" class="card">
         <h2>Each week</h2>
+        <p>Tap a purchase to change it</p>
         <div id="weeks"></div>
       </section>
     </div>
@@ -84,7 +85,19 @@
         <p id="quota-year"></p>
         <button>Save</button>
       </form>
-      <button id="cancel" type="button" class="plain">Cancel</button>
+      <button type="button" class="plain cancel">Cancel</button>
+    </section>
+
+    <section id="change" hidden>
+      <h1>Change purchase</h1>
+      <form id="change-form" class="card" autocomplete="off" novalidate>
+        <label>Price <input name="price" inputmode="decimal"></label>
+        <label>Category <select name="category"></select></label>
+        <label>Date <input name="date" type="date"></label>
+        <button>Save</button>
+      </form>
+      <button id="delete" type="button" class="plain">Delete purchase</button>
+      <button type="button" class="plain cancel">Cancel</button>
     </section>
   </main>
   <div id="toast" hidden>

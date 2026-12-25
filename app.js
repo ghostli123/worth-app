@@ -3,11 +3,15 @@ import {
   pressKey, quotasIn, quotasText, settle, stillPending, total, weekOf, withPending,
 } from "./ledger.js";
 
+// By the load event this page has all its files, so the saved ones can be replaced.
+addEventListener("load", () => askForUpdate());
+
 const API = "https://api.github.com/repos/ghostli123/worth";
 const TOKEN = "worth.token";
 const FILES = "worth.files-3";
 const PENDING = "worth.pending";
 const PENDING_QUOTAS = "worth.pending-quotas-3";
+const RETRY_MS = 30 * 1000;
 const OFFLINE = "You're offline. Purchases stay on this phone and are sent later.";
 const ERRORS = {
   401: "GitHub rejected the token. It may have expired, so create a new one.",
@@ -20,7 +24,15 @@ let quotaHistory = new Map();
 let ledger = [];
 // Changes the ledger doesn't have yet. Ones with something todo haven't reached GitHub.
 let pending = JSON.parse(localStorage.getItem(PENDING) ?? "[]");
-let sending = false;
+// The promise for the sending in progress.
+let sending = null;
+let sendAgain = false;
+let retryTimer;
+// The screen being shown, and how far down the home screen was before another one.
+let screen = "";
+let homeScroll = 0;
+// The purchase on the change screen.
+let changing = null;
 let typed = "";
 // Whether the price came back from an Undo, so typing starts a new one.
 let restored = false;
@@ -63,12 +75,13 @@ function say(text, undo) {
   $("undo").hidden = !undo;
   $("undo").onclick = undo;
   $("toast").hidden = !text;
-  if (!$("home").hidden || !$("manage").hidden) messageTimer = setTimeout(() => say(""), 6000);
+  if (isConnected()) messageTimer = setTimeout(() => say(""), 6000);
 }
 
+/** Shows an error, keeping the Undo button of the latest action. */
 function showError(error) {
   if (error.badToken) showSetup();
-  say(error.message);
+  say(error.message, $("undo").hidden ? undefined : $("undo").onclick);
 }
 
 /** Runs one action at a time, then shows the message it returns or what went wrong. */
@@ -89,26 +102,46 @@ function storePending() {
   localStorage.setItem(PENDING, JSON.stringify(pending));
 }
 
-/** Sends the changes that are only on this phone, one at a time. */
-async function send() {
-  if (sending) return;
-  sending = true;
-  const failed = new Map();
-  try {
-    let change;
-    while ((change = pending.find((next) => next.todo && !failed.has(next)))) {
-      try {
-        await sendChange(change);
-        change.sentAt = Date.now();
-        storePending();
-      } catch (error) {
-        if (error.offline || error.badToken) throw error;
-        failed.set(change, error);
+/** Sends the changes that are only on this phone, and tries again later if some fail. */
+function send() {
+  if (sending) sendAgain = true;
+  else {
+    sending = sendUntilDone().finally(() => {
+      sending = null;
+      render();
+    });
+  }
+  return sending;
+}
+
+async function sendUntilDone() {
+  clearTimeout(retryTimer);
+  do {
+    sendAgain = false;
+    try {
+      await sendAll();
+    } catch (error) {
+      // Tries again at once if something changed meanwhile, such as the phone coming back online.
+      if (!sendAgain) {
+        retryTimer = setTimeout(() => send().catch(() => {}), RETRY_MS);
+        throw error;
       }
     }
-  } finally {
-    sending = false;
-    render();
+  } while (sendAgain);
+}
+
+async function sendAll() {
+  const failed = new Map();
+  let change;
+  while ((change = pending.find((next) => next.todo && !failed.has(next)))) {
+    try {
+      await sendChange(change);
+      change.sentAt = Date.now();
+      storePending();
+    } catch (error) {
+      if (error.offline || error.badToken) throw error;
+      failed.set(change, error);
+    }
   }
   if (failed.size) throw failed.values().next().value;
 }
@@ -146,8 +179,15 @@ async function findIssue(key) {
 
 /** Shows one screen and hides the others. */
 function show(id) {
-  for (const screen of ["install", "setup", "home", "manage"]) $(screen).hidden = screen !== id;
-  scrollTo(0, 0);
+  if (screen === "home") homeScroll = scrollY;
+  screen = id;
+  for (const name of ["install", "setup", "home", "manage", "change"]) $(name).hidden = name !== id;
+  scrollTo(0, id === "home" ? homeScroll : 0);
+}
+
+/** Whether the app has something to show, not just the steps to set it up. */
+function isConnected() {
+  return ["home", "manage", "change"].includes(screen);
 }
 
 /**
@@ -161,6 +201,8 @@ function showSetup() {
 
 async function load() {
   const files = await Promise.all([api("/contents/config.json"), api("/contents/ledger.csv")]);
+  // The new ledger may already have a purchase whose reply was lost, and would show it twice.
+  if (isConnected() && pending.some(({ todo, tried }) => todo === "add" && tried)) return;
   localStorage.setItem(FILES, JSON.stringify(files));
   showFiles(files);
 }
@@ -168,10 +210,12 @@ async function load() {
 /** Catches up with GitHub in the background, so it never blocks saving a purchase. */
 async function refresh() {
   try {
-    await Promise.all([send(), load()]);
+    // Sending first settles which purchases GitHub has, so none is shown twice.
+    await send().finally(load);
   } catch (error) {
-    showError(error.offline && !$("home").hidden ? new Error(OFFLINE) : error);
+    showError(error.offline && isConnected() ? new Error(OFFLINE) : error);
   }
+  showUpdate();
 }
 
 function showFiles([configText, ledgerText]) {
@@ -182,8 +226,8 @@ function showFiles([configText, ledgerText]) {
   pending = stillPending(pending, ledger, Date.now());
   storePending();
   render();
-  // A refresh shouldn't throw away unsaved quotas.
-  if ($("manage").hidden && $("home").hidden) {
+  // A refresh shouldn't throw away what is being edited.
+  if (!isConnected()) {
     show("home");
     say("");
   }
@@ -226,7 +270,7 @@ function render() {
     left: total(all.map(({ left }) => left)), leftover: total(all.map(({ leftover }) => leftover)),
   });
   $("free").textContent = dollars(free.left);
-  $("free-note").textContent = `left this week, +${dollars(free.leftover)} leftover`;
+  $("free-note").textContent = `left this week, +${dollars(wholeDollars(free.leftover))} leftover`;
 
   renderCategories(categories);
 
@@ -267,8 +311,9 @@ function renderWeek(week, rows, left, isThisWeek) {
     const amounts = [...left].map(([category, amount]) => `${category} ${leftOrOver(amount)}`);
     details.append(element("p", { textContent: amounts.join(", ") }));
   }
-  details.append(element("ul", {}, ...rows.toReversed().map(renderPurchase)));
-  details.addEventListener("toggle", () => toggled.set(week, details.open));
+  const newestFirst = rows.toReversed().sort((a, b) => b.date.localeCompare(a.date));
+  details.append(element("ul", {}, ...newestFirst.map(renderPurchase)));
+  details.firstChild.addEventListener("click", () => toggled.set(week, !details.open));
   return details;
 }
 
@@ -276,23 +321,20 @@ function renderWeek(week, rows, left, isThisWeek) {
 function status(row) {
   const change = pending.find((other) => other.row === row);
   if (change?.todo) return sending ? "Sending…" : "Not sent";
-  return change && !isRecent(change.sentAt, Date.now()) ? "Not recorded" : formatDate(row.date);
+  return isStuck(row) ? "Not recorded" : formatDate(row.date);
+}
+
+/** Whether GitHub got the purchase a while ago but it never reached the ledger. */
+function isStuck(row) {
+  const change = pending.find((other) => other.row === row);
+  return Boolean(change && !change.todo && !isRecent(change.sentAt, Date.now()));
 }
 
 function renderPurchase(row) {
   return element("li", {},
-    element("span", { textContent: describe(row) }),
-    element("span", { textContent: status(row) }),
-    element("button", {
-      type: "button",
-      textContent: "Delete",
-      ariaLabel: `Delete ${describe(row)}`,
-      onclick: () => {
-        if (!confirm(`Delete ${describe(row)}?`)) return;
-        say(`Deleted: ${describe(row)}`);
-        remove(row);
-      },
-    }));
+    element("button", { type: "button", onclick: () => editPurchase(row) },
+      element("span", { textContent: describe(row) }),
+      element("span", { textContent: status(row) })));
 }
 
 function describe({ category, price }) {
@@ -328,19 +370,24 @@ function save(category) {
     if (Date.now() - savedAt > 1000) say("Type a price first.");
     return;
   }
-  const row = { id: crypto.randomUUID(), date: today(), category, price };
+  const row = add({ date: today(), category, price });
   const undo = () => {
     remove(row);
     showTyped(String(price / 100));
     restored = true;
     say("Undone. Tap the right category, or type a new price.");
   };
-  pending.push({ row, todo: "add" });
-  storePending();
   showTyped("");
   savedAt = Date.now();
   say(`Saved: ${describe(row)}`, undo);
-  sendNow(undo);
+  sendNow({ sayIfOffline: true });
+}
+
+function add({ date, category, price }) {
+  const row = { id: crypto.randomUUID(), date, category, price };
+  pending.push({ row, todo: "add" });
+  storePending();
+  return row;
 }
 
 function remove(row) {
@@ -355,16 +402,58 @@ function remove(row) {
   sendNow();
 }
 
-/** Sends in the background. The undo is for the message shown when the phone is offline. */
-async function sendNow(undo) {
+/** Sends in the background. */
+async function sendNow({ sayIfOffline = false } = {}) {
   const sent = send();
   render();
   try {
     await sent;
   } catch (error) {
     if (!error.offline) showError(error);
-    else if (undo) say(OFFLINE, undo);
+    else if (sayIfOffline) showError(new Error(OFFLINE));
   }
+}
+
+function editPurchase(row) {
+  changing = row;
+  const { price, category, date } = $("change-form").elements;
+  price.value = dollars(row.price);
+  category.replaceChildren(...[...quotasIn(weekOf(today()), quotaHistory).keys()]
+    .map((name) => element("option", { textContent: name })));
+  category.value = row.category;
+  date.value = row.date;
+  date.max = today();
+  show("change");
+  say(isStuck(row) ? "This one never reached your ledger. Tap Save to send it again." : "");
+}
+
+/** Replaces the purchase, because that works offline just like adding and deleting. */
+function savePurchase() {
+  const { price, category, date } = $("change-form").elements;
+  const changed = { price: money(price.value), category: category.value, date: date.value };
+  const first = [...quotaHistory.keys()].sort()[0];
+  if (!changed.price) return say("Check the price.");
+  if (!changed.category) return say("Pick a category.");
+  if (!changed.date || changed.date < first || changed.date > today()) {
+    return say(`Pick a date from ${formatDate(first)} to today.`);
+  }
+  show("home");
+  const isSame = Object.entries(changed).every(([key, value]) => changing[key] === value);
+  if (isSame && !isStuck(changing)) return;
+  add(changed);
+  remove(changing);
+  say(`${isSame ? "Sent again" : "Changed"}: ${describe(changed)}`);
+}
+
+function deletePurchase() {
+  const row = changing;
+  remove(row);
+  show("home");
+  say(`Deleted: ${describe(row)}`, () => {
+    add(row);
+    sendNow();
+    say(`Restored: ${describe(row)}`);
+  });
 }
 
 function readQuotas() {
@@ -403,12 +492,23 @@ async function saveQuotas() {
 }
 
 $("edit").addEventListener("click", editQuotas);
-$("cancel").addEventListener("click", () => {
-  say("");
-  show("home");
+for (const button of document.querySelectorAll(".cancel")) {
+  button.addEventListener("click", () => {
+    say("");
+    show("home");
+  });
+}
+$("delete").addEventListener("click", deletePurchase);
+$("change-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  savePurchase();
 });
 // Typing replaces the old amount. iOS moves the cursor after focus, so this waits for that.
-$("quotas").addEventListener("focusin", ({ target }) => setTimeout(() => target.select()));
+for (const id of ["quotas", "change-form"]) {
+  $(id).addEventListener("focusin", ({ target }) => {
+    if (target.inputMode === "decimal") setTimeout(() => target.select());
+  });
+}
 $("quota-form").addEventListener("input", renderQuotaTotal);
 $("quota-form").addEventListener("submit", (event) => {
   event.preventDefault();
@@ -431,13 +531,16 @@ $("token-form").addEventListener("submit", (event) => {
 });
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) return;
-  navigator.serviceWorker?.controller?.postMessage("update");
+  askForUpdate();
   if (localStorage.getItem(TOKEN)) refresh();
-  showUpdate();
 });
 addEventListener("online", () => {
   if (localStorage.getItem(TOKEN)) refresh();
 });
+
+function askForUpdate() {
+  navigator.serviceWorker?.controller?.postMessage("update");
+}
 
 /**
  * Switches to a new version when nothing is being done. Never twice in ten
@@ -445,7 +548,8 @@ addEventListener("online", () => {
  */
 function showUpdate() {
   const last = Number(sessionStorage.getItem("worth.updated"));
-  const isIdle = !$("home").hidden && $("toast").hidden && !typed && !sending;
+  const isIdle = screen === "home" && $("toast").hidden && !typed &&
+    !pending.some(({ todo }) => todo);
   if (!updated || !isIdle || isRecent(last, Date.now())) return;
   sessionStorage.setItem("worth.updated", Date.now());
   location.reload();
