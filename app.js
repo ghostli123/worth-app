@@ -26,6 +26,8 @@ let typed = "";
 let restored = false;
 let savedAt = 0;
 let messageTimer;
+// Whether a new version of the app is ready to show.
+let updated = false;
 // Which weeks have been opened or closed by hand.
 const toggled = new Map();
 
@@ -91,21 +93,32 @@ function storePending() {
 async function send() {
   if (sending) return;
   sending = true;
+  const failed = new Map();
   try {
     let change;
-    while ((change = pending.find(({ todo }) => todo))) {
-      if (change.todo === "add") {
-        await sendPurchase(change);
-      } else {
-        await api(`/issues/${change.row.id}/comments`, { body: "delete" });
-        change.todo = null;
+    while ((change = pending.find((next) => next.todo && !failed.has(next)))) {
+      try {
+        await sendChange(change);
+        change.sentAt = Date.now();
+        storePending();
+      } catch (error) {
+        if (error.offline || error.badToken) throw error;
+        failed.set(change, error);
       }
-      change.sentAt = Date.now();
-      storePending();
     }
   } finally {
     sending = false;
     render();
+  }
+  if (failed.size) throw failed.values().next().value;
+}
+
+async function sendChange(change) {
+  if (change.todo === "add") {
+    await sendPurchase(change);
+  } else {
+    await api(`/issues/${change.row.id}/comments`, { body: "delete" });
+    change.todo = null;
   }
 }
 
@@ -155,8 +168,7 @@ async function load() {
 /** Catches up with GitHub in the background, so it never blocks saving a purchase. */
 async function refresh() {
   try {
-    if (pending.some(({ todo }) => todo)) await send();
-    await load();
+    await Promise.all([send(), load()]);
   } catch (error) {
     showError(error.offline && !$("home").hidden ? new Error(OFFLINE) : error);
   }
@@ -260,12 +272,17 @@ function renderWeek(week, rows, left, isThisWeek) {
   return details;
 }
 
+/** Returns the purchase's date, or what is holding it up. */
+function status(row) {
+  const change = pending.find((other) => other.row === row);
+  if (change?.todo) return sending ? "Sending…" : "Not sent";
+  return change && !isRecent(change.sentAt, Date.now()) ? "Not recorded" : formatDate(row.date);
+}
+
 function renderPurchase(row) {
-  const waiting = pending.some((change) => change.row === row && change.todo);
-  const status = sending ? "Sending…" : "Not sent";
   return element("li", {},
     element("span", { textContent: describe(row) }),
-    element("span", { textContent: waiting ? status : formatDate(row.date) }),
+    element("span", { textContent: status(row) }),
     element("button", {
       type: "button",
       textContent: "Delete",
@@ -407,14 +424,32 @@ $("token-form").addEventListener("submit", (event) => {
   event.preventDefault();
   localStorage.setItem(TOKEN, $("token").value.trim());
   $("token").value = "";
-  run(load);
+  run(async () => {
+    await load();
+    sendNow();
+  });
 });
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && localStorage.getItem(TOKEN)) refresh();
+  if (document.hidden) return;
+  navigator.serviceWorker?.controller?.postMessage("update");
+  if (localStorage.getItem(TOKEN)) refresh();
+  showUpdate();
 });
 addEventListener("online", () => {
   if (localStorage.getItem(TOKEN)) refresh();
 });
+
+/**
+ * Switches to a new version when nothing is being done. Never twice in ten
+ * minutes, in case GitHub is still serving both versions.
+ */
+function showUpdate() {
+  const last = Number(sessionStorage.getItem("worth.updated"));
+  const isIdle = !$("home").hidden && $("toast").hidden && !typed && !sending;
+  if (!updated || !isIdle || isRecent(last, Date.now())) return;
+  sessionStorage.setItem("worth.updated", Date.now());
+  location.reload();
+}
 
 showTyped("");
 
@@ -428,5 +463,7 @@ if (localStorage.getItem(TOKEN)) {
 }
 
 navigator.serviceWorker?.register("sw.js");
-// By now this page has all its files, so the saved copy is safe to replace.
-addEventListener("load", () => navigator.serviceWorker?.controller?.postMessage("update"));
+navigator.serviceWorker?.addEventListener("message", () => {
+  updated = true;
+  showUpdate();
+});

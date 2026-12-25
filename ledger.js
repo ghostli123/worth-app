@@ -130,13 +130,13 @@ export function balances(weeks, categories, thisWeek) {
 }
 
 /**
- * Returns the changes to keep on the phone: ones still to send, and ones the
- * ledger doesn't have yet. It takes about half a minute to catch up. Drops
- * sent changes that never arrive.
+ * Returns the changes to keep on the phone: ones still to send, and purchases
+ * the ledger doesn't have yet. It takes about half a minute to catch up. A
+ * deleted purchase shows again if the ledger still has it after a while.
  */
 export function stillPending(pending, ledger, now) {
-  return pending.filter(({ row, deleted, todo, sentAt }) => todo || (isRecent(sentAt, now) &&
-    (deleted || !ledger.some((saved) => saved.id === row.id))));
+  return pending.filter(({ row, deleted, todo, sentAt }) => todo ||
+    (deleted ? isRecent(sentAt, now) : !ledger.some((saved) => saved.id === row.id)));
 }
 
 export function withPending(ledger, pending) {
