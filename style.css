@@ -121,5 +121,5 @@ small { display: block; color: var(--muted); font-size: 15px; font-weight: 400; 
   background: light-dark(#1c1c1e, #f2f2f7);
   color: light-dark(#fff, #1c1c1e);
 }
-#message { flex: 1; }
+#message { flex: 1; white-space: pre-line; }
 #undo { min-height: 36px; padding: 6px 14px; }

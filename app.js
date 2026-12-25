@@ -17,6 +17,7 @@ const RECENT_WEEKS = 8;
 const SHORT_DATE = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
 const LONG_DATE = new Intl.DateTimeFormat("en-US", { dateStyle: "medium" });
 const OFFLINE = "You're offline. What you save stays on this phone and is sent later.";
+const SENT_LATER = "Offline, so it's sent later.";
 const ERRORS = {
   401: "GitHub rejected the token. It may have expired, so create a new one.",
   403: "The token needs two permissions: Contents (read) and Issues (read and write).",
@@ -40,9 +41,12 @@ let homeScroll = 0;
 // The purchase on the change screen.
 let changing = null;
 let typed = "";
-// Whether the price came back from an Undo, so typing starts a new one.
-let restored = false;
+// When the price was typed, or 0 if it came back from an Undo. After ten minutes, typing
+// starts a new one, because adding to a forgotten price would save far too much.
+let typedAt = 0;
 let savedAt = 0;
+// The message being shown, without any error added to it.
+let message = "";
 let messageTimer;
 // Whether a new version of the app is ready to show.
 let updated = false;
@@ -76,19 +80,26 @@ async function api(path, body) {
 }
 
 /** Shows a message for a few seconds, or until the next one if there is nothing else to see. */
-function say(text, undo) {
+function say(text, undo, problem) {
   clearTimeout(messageTimer);
-  $("message").textContent = text;
+  message = text;
+  $("message").textContent = problem ? `${text}\n${problem}` : text;
   $("undo").hidden = !undo;
   $("undo").onclick = undo;
   $("toast").hidden = !text;
   if (isConnected()) messageTimer = setTimeout(() => say(""), 6000);
 }
 
-/** Shows an error, keeping the Undo button of the latest action. */
+/** Shows an error, below the latest action if that can still be undone. */
 function showError(error) {
   if (error.badToken) showSetup();
-  say(error.message, $("undo").hidden ? undefined : $("undo").onclick);
+  if ($("undo").hidden) say(error.message);
+  else say(message, $("undo").onclick, error.message);
+}
+
+function showOffline() {
+  const isWaiting = !$("undo").hidden && pending.some(({ todo }) => todo);
+  showError(new Error(isWaiting ? SENT_LATER : OFFLINE));
 }
 
 /** Runs one action at a time, then shows the message it returns or what went wrong. */
@@ -244,7 +255,8 @@ async function refresh() {
     // Sending first settles which purchases GitHub has, so none is shown twice.
     await send().finally(load);
   } catch (error) {
-    showError(error.offline && isConnected() ? new Error(OFFLINE) : error);
+    if (error.offline && isConnected()) showOffline();
+    else showError(error);
   }
   showUpdate();
 }
@@ -433,7 +445,7 @@ function formatWeek(monday) {
 
 function showTyped(text) {
   typed = text;
-  restored = false;
+  typedAt = Date.now();
   $("price").textContent = formatTyped(typed);
   $("price").classList.toggle("empty", !typed);
 }
@@ -449,8 +461,8 @@ function save(category) {
   const row = add({ date: today(), category, price });
   const undo = () => {
     remove(row);
-    showTyped(String(price / 100));
-    restored = true;
+    showTyped(dollars(price).replace(/[$,]/g, ""));
+    typedAt = 0;
     say("Undone. Tap the right category, or type a new price.");
   };
   showTyped("");
@@ -486,7 +498,7 @@ async function sendNow({ sayIfOffline = false } = {}) {
     await sent;
   } catch (error) {
     if (!error.offline) showError(error);
-    else if (sayIfOffline) showError(new Error(OFFLINE));
+    else if (sayIfOffline) showOffline();
   }
 }
 
@@ -625,7 +637,8 @@ $("quota-form").addEventListener("submit", (event) => {
 });
 $("keys").addEventListener("click", ({ target }) => {
   if (!target.value) return;
-  showTyped(pressKey(restored && target.value !== "back" ? "" : typed, target.value));
+  const isOld = !isRecent(typedAt, Date.now());
+  showTyped(pressKey(isOld && target.value !== "back" ? "" : typed, target.value));
   // Clears an old hint, but not a message with the Undo button.
   if ($("undo").hidden) say("");
 });
