@@ -92,11 +92,15 @@ small { display: block; color: var(--muted); font-size: 15px; font-weight: 400; 
 #weeks li span + span { color: var(--muted); }
 
 #quota-form, #change-form { margin: 16px 0 8px; }
-#quotas label, #change-form label { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
-#quotas input, #change-form input, #change-form select { width: 160px; text-align: right; }
+#quotas > *, #change-form label { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+#quotas input:last-child, #change-form input, #change-form select { width: 160px; text-align: right; }
 #change-form select, #change-form input[type="date"] { appearance: none; }
 #change-form ::-webkit-date-and-time-value { text-align: right; }
+#quotas div input:first-child { flex: 1; min-width: 0; }
+#quotas ::placeholder { color: var(--muted); }
 #delete { color: var(--red); }
+#quota-sum { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+#quota-form #add-category { flex: none; width: auto; margin: 0; padding: 0; font-size: 15px; }
 #quota-total, #quota-year { text-align: right; }
 #quota-total { font-weight: 600; }
 #quota-year { color: var(--muted); }

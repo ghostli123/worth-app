@@ -19,10 +19,13 @@ test("buy.py records what the app saves", () => {
   const categories = [...quotas.keys()];
   const newQuotas = new Map([...quotas].map(([category], i) => [category, i * 123456]));
   const purchases = [35000, 1999, 50, 123456789].map((price, i) => (
-    { category: categories[i], price, date: `2026-12-0${i + 1}` }));
+    { category: categories[i % categories.length], price, date: `2026-12-0${i + 1}` }));
   const events = purchases.map((purchase, i) => (
     { issue: { number: i + 1, created_at: "2027-01-01T03:00:00Z", body: issueBody(purchase, `key-${i}`) } }));
   events.push({ issue: { number: 2 }, comment: { body: "delete" } });
+  // GitHub may record a purchase before it saves the new category it is in.
+  const early = { category: 'Books, "old" & new', price: 700, date: "2026-12-06" };
+  events.push({ issue: { number: 6, body: issueBody(early, "key-6") } });
   // The app sends two weeks at once if the first couldn't be sent before the next one started.
   const edited = new Map([["9999-12-20", quotas], ["9999-12-27", newQuotas]]);
   events.push({ issue: { number: 5, body: `### Settings\n\n${quotasText(edited)}` } });
@@ -45,6 +48,7 @@ print(json.dumps([buy.LEDGER.read_text(), buy.CONFIG.read_text()]))
   }));
   const expected = purchases.map((purchase, i) => ({ id: String(i + 1), ...purchase }));
   expected.splice(1, 1);
+  expected.push({ id: "6", ...early });
   assert.deepEqual(parseLedger(ledger), expected);
   assert.deepEqual(parseQuotas(config), new Map([...history, ...edited]));
 });

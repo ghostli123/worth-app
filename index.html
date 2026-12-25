@@ -79,11 +79,16 @@
 
     <section id="manage" hidden>
       <h1>Weekly quotas</h1>
-      <p>How much you can freely spend each week. What you don't spend carries over.</p>
+      <p>How much you can freely spend each week. What you don't spend carries over. To remove a category, clear its amount.</p>
       <form id="quota-form" class="card" autocomplete="off">
         <div id="quotas"></div>
-        <p id="quota-total"></p>
-        <p id="quota-year"></p>
+        <div id="quota-sum">
+          <button id="add-category" type="button" class="plain">Add category</button>
+          <div>
+            <p id="quota-total"></p>
+            <p id="quota-year"></p>
+          </div>
+        </div>
         <button>Save</button>
       </form>
       <button type="button" class="plain cancel">Cancel</button>

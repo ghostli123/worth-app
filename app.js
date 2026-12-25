@@ -114,10 +114,9 @@ function storeQuotas(quotas) {
   localStorage.setItem(PENDING_QUOTAS, JSON.stringify(quotas));
 }
 
-/** Returns the quotas saved here that GitHub may not have yet, by week. */
+/** Returns the quotas saved here that the saved files may not have yet, by week. */
 function newQuotas() {
-  const isNew = pendingQuotas && (pendingQuotas.todo || isRecent(pendingQuotas.savedAt, Date.now()));
-  return isNew ? parseQuotas(pendingQuotas.text) : new Map();
+  return pendingQuotas ? parseQuotas(pendingQuotas.text) : new Map();
 }
 
 /** Sends the changes that are only on this phone, and tries again later if some fail. */
@@ -232,6 +231,10 @@ async function load() {
   // The new ledger may already have a purchase whose reply was lost, and would show it twice.
   if (isConnected() && pending.some(({ todo, tried }) => todo === "add" && tried)) return;
   localStorage.setItem(FILES, JSON.stringify(files));
+  // By now these files have the quotas sent a while ago, or newer ones.
+  if (pendingQuotas && !pendingQuotas.todo && !isRecent(pendingQuotas.savedAt, Date.now())) {
+    storeQuotas(null);
+  }
   showFiles(files);
 }
 
@@ -491,8 +494,9 @@ function editPurchase(row) {
   changing = row;
   const { price, category, date } = $("change-form").elements;
   price.value = dollars(row.price);
-  category.replaceChildren(...[...quotasIn(weekOf(today()), quotaHistory).keys()]
-    .map((name) => element("option", { textContent: name })));
+  // The purchase's own category may have been removed since.
+  const names = new Set([...quotasIn(weekOf(today()), quotaHistory).keys(), row.category]);
+  category.replaceChildren(...[...names].map((name) => element("option", { textContent: name })));
   category.value = row.category;
   date.value = row.date;
   date.max = today();
@@ -529,13 +533,17 @@ function deletePurchase() {
   });
 }
 
+/** Returns the category and the amount typed in each row. */
 function readQuotas() {
-  return new Map([...$("quotas").querySelectorAll("input")]
-    .map((input) => [input.name, money(input.value)]));
+  return [...$("quotas").children].map(({ firstChild, lastChild }) => ({
+    category: lastChild.name || firstChild.value.trim(),
+    amount: lastChild.value.trim(),
+    isNew: !lastChild.name,
+  }));
 }
 
 function renderQuotaTotal() {
-  const week = total(readQuotas().values());
+  const week = total(readQuotas().map(({ amount }) => money(amount)));
   $("quota-total").textContent = `Total: ${dollars(week)} a week`;
   $("quota-year").textContent = `About ${dollars(week * 52)} a year`;
 }
@@ -544,25 +552,46 @@ function editQuotas() {
   const quotas = quotasIn(weekOf(today()), quotaHistory);
   $("quotas").replaceChildren(...[...quotas].map(([category, amount]) => element("label", {},
     category,
-    element("input", { name: category, inputMode: "decimal", value: dollars(amount) }))));
+    element("input", {
+      name: category, inputMode: "decimal", value: dollars(amount), placeholder: "Remove",
+    }))));
   renderQuotaTotal();
   say("");
   show("manage");
 }
 
+function addCategory() {
+  const name = element("input", {
+    placeholder: "Name", ariaLabel: "New category", autocapitalize: "words", maxLength: 20,
+  });
+  $("quotas").append(element("div", {}, name,
+    element("input", { inputMode: "decimal", placeholder: "$0", ariaLabel: "Amount" })));
+  name.focus();
+}
+
 /** Saves on this phone at once, then sends them, just like a purchase. */
 function saveQuotas() {
-  const edited = readQuotas();
-  for (const [category, amount] of edited) {
-    if (amount === null) return say(`Check the amount for ${category}.`);
+  const edited = new Map();
+  const removed = [];
+  for (const { category, amount, isNew } of readQuotas()) {
+    if (!amount && !isNew) removed.push(category);
+    else if (amount || category) {
+      if (!category) return say("Type a name for the new category.");
+      if (money(amount) === null) return say(`Check the amount for ${category}.`);
+      if ([...edited.keys()].some((other) => other.toLowerCase() === category.toLowerCase())) {
+        return say(`${category} is there twice.`);
+      }
+      edited.set(category, money(amount));
+    }
   }
+  if (!edited.size) return say("Keep at least one category.");
   const week = weekOf(today());
   // Keeps unsent ones of an earlier week, which that week still uses.
   const text = quotasText(new Map([...newQuotas(), [week, edited]]));
   storeQuotas({ text, savedAt: Date.now(), todo: true });
   quotaHistory.set(week, edited);
   show("home");
-  say("Quotas saved");
+  say(removed.length ? `Quotas saved. Removed: ${removed.join(", ")}` : "Quotas saved");
   sendNow({ sayIfOffline: true });
 }
 
@@ -571,6 +600,7 @@ $("all-weeks").addEventListener("click", () => {
   render();
 });
 $("edit").addEventListener("click", editQuotas);
+$("add-category").addEventListener("click", addCategory);
 for (const button of document.querySelectorAll(".cancel")) {
   button.addEventListener("click", () => {
     say("");
