@@ -17,6 +17,7 @@ const RECENT_WEEKS = 8;
 const SHORT_DATE = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
 const LONG_DATE = new Intl.DateTimeFormat("en-US", { dateStyle: "medium" });
 const OFFLINE = "You're offline. What you save stays on this phone and is sent later.";
+const DOWN = "GitHub has a problem. What you save stays on this phone and is sent later.";
 const REJECTED = "Connect again to send what you save.";
 const ERRORS = {
   401: "GitHub rejected the token. It may have expired, so create a new one.",
@@ -74,6 +75,7 @@ async function api(path, body) {
   if (!response.ok) {
     const error = new Error(ERRORS[response.status] ?? `GitHub returned error ${response.status}.`);
     error.badToken = response.status === 401;
+    error.down = response.status >= 500;
     throw error;
   }
   return body ? response.json() : response.text();
@@ -98,6 +100,7 @@ function showError(error) {
   if (canWait(error)) {
     const isWaiting = canUndo && pending.some(({ todo }) => todo);
     if (error.offline) problem = isWaiting ? "Offline, so it's sent later." : OFFLINE;
+    else if (error.down) problem = isWaiting ? "GitHub has a problem, so it's sent later." : DOWN;
     else problem = isWaiting ? "GitHub rejected the token, so it's sent later." : REJECTED;
   } else if (error.badToken) {
     showSetup();
@@ -109,7 +112,7 @@ function showError(error) {
 
 /** Whether the app works on without GitHub, and sends what is saved later. */
 function canWait(error) {
-  return isConnected() && Boolean(error.offline || error.badToken);
+  return isConnected() && Boolean(error.offline || error.down || error.badToken);
 }
 
 /** Runs one action at a time, then shows the message it returns or what went wrong. */
@@ -239,14 +242,17 @@ function isConnected() {
   return ["home", "manage", "change"].includes(screen);
 }
 
+function isInstalled() {
+  return navigator.standalone || matchMedia("(display-mode: standalone)").matches;
+}
+
 /**
  * Asks for the token only in the installed app, which has its own storage. In
  * Safari, scripts on other ghostli123.github.io pages could read the token.
  */
 function showSetup() {
-  const installed = navigator.standalone || matchMedia("(display-mode: standalone)").matches;
   $("cancel-setup").hidden = !quotaHistory.size;
-  show(installed ? "setup" : "install");
+  show(isInstalled() ? "setup" : "install");
 }
 
 async function load() {
@@ -702,6 +708,9 @@ if (localStorage.getItem(TOKEN)) {
 } else {
   showSetup();
 }
+
+// Asks iOS not to delete the token and unsent purchases when the phone is full.
+if (isInstalled()) navigator.storage?.persist?.().catch(() => {});
 
 navigator.serviceWorker?.register("sw.js");
 navigator.serviceWorker?.addEventListener("message", () => {
