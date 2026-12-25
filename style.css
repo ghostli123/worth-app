@@ -78,7 +78,7 @@ button.plain { background: none; color: light-dark(var(--accent), #4cc38a); }
 #keys button:active, #categories button:active { opacity: 0.6; }
 
 #history h2 { margin-bottom: 0; }
-#history > p { color: var(--muted); font-size: 15px; }
+#history-hint { color: var(--muted); font-size: 15px; }
 summary { display: flex; align-items: center; min-height: 56px; font-weight: 600; }
 summary::-webkit-details-marker { display: none; }
 summary::before { content: "›"; width: 20px; margin-left: -6px; margin-right: 6px; text-align: center; color: var(--muted); }
@@ -100,7 +100,7 @@ small { display: block; color: var(--muted); font-size: 15px; font-weight: 400; 
 #quota-total, #quota-year { text-align: right; }
 #quota-total { font-weight: 600; }
 #quota-year { color: var(--muted); }
-#quota-form button, #change-form button, #delete, .cancel { width: 100%; margin-top: 12px; }
+#quota-form button, #change-form button, #delete, #all-weeks, .cancel { width: 100%; margin-top: 12px; }
 
 #toast {
   display: flex;

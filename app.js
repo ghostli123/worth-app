@@ -12,6 +12,10 @@ const FILES = "worth.files-3";
 const PENDING = "worth.pending";
 const PENDING_QUOTAS = "worth.pending-quotas-3";
 const RETRY_MS = 30 * 1000;
+const RECENT_WEEKS = 8;
+// Making these is slow, and the list has many dates.
+const SHORT_DATE = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
+const LONG_DATE = new Intl.DateTimeFormat("en-US", { dateStyle: "medium" });
 const OFFLINE = "You're offline. Purchases stay on this phone and are sent later.";
 const ERRORS = {
   401: "GitHub rejected the token. It may have expired, so create a new one.",
@@ -42,6 +46,7 @@ let messageTimer;
 let updated = false;
 // Which weeks have been opened or closed by hand.
 const toggled = new Map();
+let showsAllWeeks = false;
 
 async function api(path, body) {
   let response;
@@ -276,6 +281,9 @@ function render() {
 
   const bought = Map.groupBy(rows, (row) => weekOf(row.date));
   const shown = [...new Set([...weeks.keys(), ...bought.keys()])].sort().reverse();
+  $("history-hint").hidden = !rows.length;
+  $("all-weeks").hidden = showsAllWeeks || shown.length <= RECENT_WEEKS;
+  if (!showsAllWeeks) shown.splice(RECENT_WEEKS);
   $("weeks").replaceChildren(...shown.map((week) => renderWeek(
     week, bought.get(week) ?? [], week < thisWeek && weeks.get(week), week === thisWeek)));
 }
@@ -311,9 +319,18 @@ function renderWeek(week, rows, left, isThisWeek) {
     const amounts = [...left].map(([category, amount]) => `${category} ${leftOrOver(amount)}`);
     details.append(element("p", { textContent: amounts.join(", ") }));
   }
-  const newestFirst = rows.toReversed().sort((a, b) => b.date.localeCompare(a.date));
-  details.append(element("ul", {}, ...newestFirst.map(renderPurchase)));
-  details.firstChild.addEventListener("click", () => toggled.set(week, !details.open));
+  // Only draws the purchases of open weeks, so saving stays fast after years of them.
+  const list = element("ul");
+  const drawPurchases = () => {
+    const newestFirst = rows.toReversed().sort((a, b) => b.date.localeCompare(a.date));
+    list.replaceChildren(...newestFirst.map(renderPurchase));
+  };
+  if (details.open) drawPurchases();
+  details.append(list);
+  details.firstChild.addEventListener("click", () => {
+    toggled.set(week, !details.open);
+    if (!details.open) drawPurchases();
+  });
   return details;
 }
 
@@ -342,7 +359,7 @@ function describe({ category, price }) {
 }
 
 function formatDate(date) {
-  return new Date(`${date}T00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  return SHORT_DATE.format(new Date(`${date}T00:00`));
 }
 
 /** Returns the week's dates, like Dec 14 – 20, with the year if it isn't this one. */
@@ -350,9 +367,8 @@ function formatWeek(monday) {
   const start = new Date(`${monday}T00:00`);
   const end = new Date(start);
   end.setDate(end.getDate() + 6);
-  const year = end.getFullYear() === new Date().getFullYear() ? undefined : "numeric";
-  return new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year })
-    .formatRange(start, end);
+  const isThisYear = end.getFullYear() === new Date().getFullYear();
+  return (isThisYear ? SHORT_DATE : LONG_DATE).formatRange(start, end);
 }
 
 function showTyped(text) {
@@ -491,6 +507,10 @@ async function saveQuotas() {
   return "Quotas saved";
 }
 
+$("all-weeks").addEventListener("click", () => {
+  showsAllWeeks = true;
+  render();
+});
 $("edit").addEventListener("click", editQuotas);
 for (const button of document.querySelectorAll(".cancel")) {
   button.addEventListener("click", () => {
