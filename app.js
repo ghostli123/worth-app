@@ -28,6 +28,8 @@ const ERRORS = {
 const $ = (id) => document.getElementById(id);
 let quotaHistory = new Map();
 let ledger = [];
+// When the ledger was loaded, or 0 if a version that didn't store that saved it.
+let loadedAt = 0;
 // Changes the ledger doesn't have yet. Ones with something todo haven't reached GitHub.
 let pending = JSON.parse(localStorage.getItem(PENDING) ?? "[]");
 // The latest quotas saved here. Ones with todo haven't reached GitHub.
@@ -256,7 +258,9 @@ function showSetup() {
 }
 
 async function load() {
+  const startedAt = Date.now();
   const files = await Promise.all([api("/contents/config.json"), api("/contents/ledger.csv")]);
+  files.push(startedAt);
   // The new ledger may already have a purchase whose reply was lost, and would show it twice.
   if (isConnected() && pending.some(({ todo, tried }) => todo === "add" && tried)) return;
   localStorage.setItem(FILES, JSON.stringify(files));
@@ -279,10 +283,11 @@ async function refresh() {
   showUpdate();
 }
 
-function showFiles([configText, ledgerText]) {
+function showFiles([configText, ledgerText, time = 0]) {
   quotaHistory = new Map([...parseQuotas(configText), ...newQuotas()]);
   ledger = parseLedger(ledgerText);
-  pending = stillPending(pending, ledger, Date.now());
+  loadedAt = time;
+  pending = stillPending(pending, ledger, loadedAt);
   storePending();
   render();
   // A refresh shouldn't throw away what is being edited.
@@ -425,10 +430,10 @@ function status(row) {
   return isStuck(row) ? "Not recorded" : formatDate(row.date);
 }
 
-/** Whether GitHub got the purchase a while ago but it never reached the ledger. */
+/** Whether GitHub got the purchase a while before the ledger was loaded, but it isn't there. */
 function isStuck(row) {
   const change = pending.find((other) => other.row === row);
-  return Boolean(change && !change.todo && !isRecent(change.sentAt, Date.now()));
+  return Boolean(change && !change.todo && !isRecent(change.sentAt, loadedAt));
 }
 
 function createPurchase() {

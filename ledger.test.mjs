@@ -132,6 +132,8 @@ test("shows changes until the ledger has them", () => {
   assert.deepEqual(stillPending(added, [row], 2000), []);
   // The ledger may not have the purchase yet when it is deleted.
   assert.deepEqual(stillPending(deleted, [], 2000), deleted);
+  // A ledger loaded before that still has it, however long ago that was.
+  assert.deepEqual(stillPending(deleted, [row], 500), deleted);
   // A purchase stays until the ledger has it, however long that takes.
   assert.deepEqual(stillPending([...added, ...deleted], [], 1e12), added);
   assert.deepEqual(withPending([], added), [row]);
