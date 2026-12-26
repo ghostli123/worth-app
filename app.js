@@ -587,7 +587,9 @@ function savePurchase() {
   const first = [...quotaHistory.keys()].sort()[0];
   if (!changed.price) return say("Check the price.");
   if (!changed.category) return say("Pick a category.");
-  if (!changed.date || changed.date < first || changed.date > today()) {
+  // After flying west, its own date can still be tomorrow.
+  const isMoved = changed.date !== changing.date;
+  if (isMoved && (!changed.date || changed.date < first || changed.date > today())) {
     return say(`Pick a date from ${formatDate(first)} to today.`);
   }
   show("home");
