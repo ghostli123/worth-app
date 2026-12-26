@@ -7,8 +7,9 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import {
-  balances, dollars, formatTyped, issueBody, leftByCategory, leftByWeek, money, parseLedger,
-  parseQuotas, pressKey, quotasIn, quotasText, settle, stillPending, total, weekOf, withPending,
+  areLost, balances, dollars, formatTyped, issueBody, leftByCategory, leftByWeek, money,
+  parseLedger, parseQuotas, pressKey, quotasIn, quotasKey, quotasText, settle, stillPending, total,
+  weekOf, withPending,
 } from "./ledger.js";
 
 const WORTH_DIR = process.env.WORTH_DIR ?? new URL("../worth", import.meta.url).pathname;
@@ -120,6 +121,23 @@ test("going over uses the leftover first, then later weeks", () => {
   assert.deepEqual(settle({ left: -9, leftover: 7 }), { left: -2, leftover: 0 });
   assert.deepEqual(settle({ left: 5, leftover: -2 }), { left: 3, leftover: 0 });
   assert.deepEqual(settle({ left: 5, leftover: -9 }), { left: -4, leftover: 0 });
+});
+
+test("notices quotas that GitHub never saved", () => {
+  const [old, first, second, other] = [100, 200, 300, 400].map((cents) => new Map([["Food", cents]]));
+  const replaced = [quotasKey(old), quotasKey(first)];
+  const sent = new Map([["2026-12-28", second]]);
+  const lost = (...weeks) => areLost(sent, replaced, new Map([["2026-12-21", old], ...weeks]));
+  assert.equal(lost(), true);
+  assert.equal(lost(["2026-12-28", first]), true);
+  assert.equal(lost(["2026-12-28", second]), false);
+  // Changed on GitHub since.
+  assert.equal(lost(["2026-12-28", other]), false);
+  assert.equal(areLost(sent, [], new Map([["2026-12-21", old]])), false);
+  // Two weeks were sent, and one of them was already there.
+  const both = new Map([["2026-12-21", first], ["2026-12-28", second]]);
+  assert.equal(areLost(both, replaced, new Map([["2026-12-21", old], ["2026-12-28", second]])), true);
+  assert.equal(areLost(both, replaced, both), false);
 });
 
 test("shows changes until the ledger has them", () => {

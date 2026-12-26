@@ -1,6 +1,7 @@
 import {
-  balances, dollars, formatTyped, isRecent, issueBody, leftByWeek, money, parseLedger, parseQuotas,
-  pressKey, quotasIn, quotasText, settle, stillPending, total, weekOf, withPending,
+  areLost, balances, dollars, formatTyped, isRecent, issueBody, leftByWeek, money, parseLedger,
+  parseQuotas, pressKey, quotasIn, quotasKey, quotasText, settle, stillPending, total, weekOf,
+  withPending,
 } from "./ledger.js";
 
 // By the load event this page has all its files, so the saved ones can be replaced.
@@ -41,7 +42,7 @@ let loads = 0;
 let shownLoad = 0;
 // Changes the ledger doesn't have yet. Ones with something todo haven't reached GitHub.
 let pending = JSON.parse(localStorage.getItem(PENDING) ?? "[]");
-// The latest quotas saved here. Ones with todo haven't reached GitHub.
+// The latest quotas saved here, and the ones they replaced. Ones with todo haven't reached GitHub.
 let pendingQuotas = JSON.parse(localStorage.getItem(PENDING_QUOTAS));
 // The promise for the sending in progress.
 let sending = null;
@@ -232,7 +233,7 @@ async function sendQuotas() {
   if (!sent?.todo) return;
   await api("/issues", { title: "Settings", body: `### Settings\n\n${sent.text}` });
   // Newer ones saved meanwhile still have to be sent.
-  if (pendingQuotas === sent) storeQuotas({ text: sent.text, savedAt: Date.now() });
+  if (pendingQuotas === sent) storeQuotas({ ...sent, savedAt: Date.now(), todo: false });
 }
 
 async function sendChange(change) {
@@ -315,11 +316,15 @@ async function load() {
   if (isConnected() && pending.some(({ todo, tried }) => todo === "add" && tried)) return;
   shownLoad = number;
   localStorage.setItem(FILES, JSON.stringify(files));
-  // By now these files have the quotas sent a while ago, or newer ones.
-  if (pendingQuotas && !pendingQuotas.todo && !isRecent(pendingQuotas.savedAt, Date.now())) {
-    storeQuotas(null);
+  // By now these files have the quotas sent a while ago, or newer ones, unless GitHub's job failed.
+  let resend = false;
+  if (pendingQuotas && !pendingQuotas.todo && !isRecent(pendingQuotas.savedAt, startedAt)) {
+    // Older versions didn't store what was replaced.
+    resend = areLost(newQuotas(), pendingQuotas.replaced ?? [], parseQuotas(files[0]));
+    storeQuotas(resend ? { ...pendingQuotas, todo: true } : null);
   }
   showFiles(files);
+  if (resend) sendNow();
 }
 
 /** Catches up with GitHub in the background, so it never blocks saving a purchase. */
@@ -691,7 +696,8 @@ function saveQuotas() {
   const week = weekOf(today());
   // Keeps unsent ones of an earlier week, which that week still uses.
   const text = quotasText(new Map([...newQuotas(), [week, edited]]));
-  storeQuotas({ text, savedAt: Date.now(), todo: true });
+  const replaced = [...pendingQuotas?.replaced ?? [], quotasKey(quotasIn(week, quotaHistory))];
+  storeQuotas({ text, replaced, savedAt: Date.now(), todo: true });
   quotaHistory.set(week, edited);
   show("home");
   say(removed.length ? `Quotas saved. Removed: ${removed.join(", ")}` : "Quotas saved");

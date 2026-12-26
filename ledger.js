@@ -56,6 +56,23 @@ export function quotasIn(week, history) {
   return history.get(start) ?? new Map();
 }
 
+/** Writes one week's quotas in a way that can be compared. */
+export function quotasKey(quotas) {
+  return JSON.stringify([...quotas]);
+}
+
+/**
+ * Whether GitHub should have quotas that were sent a while ago, but still has ones they
+ * replaced, because its job failed or an older one ran last. If it has any others, someone
+ * changed them there since, and those count.
+ */
+export function areLost(sent, replaced, history) {
+  const missing = [...sent].filter(([week, quotas]) => (
+    !history.has(week) || quotasKey(history.get(week)) !== quotasKey(quotas)));
+  return missing.length > 0 && missing.every(([week]) => (
+    replaced.includes(quotasKey(quotasIn(week, history)))));
+}
+
 function parseCsv(text) {
   const records = [[]];
   for (const [, quoted, plain, end] of text.matchAll(/(?:"((?:[^"]|"")*)"|([^",\r\n]*))(,|\r?\n|$)/g)) {
