@@ -12,7 +12,7 @@ This repo has only the app. The settings and purchases stay in a private repo, `
 
 Purchases and quotas are saved on the phone at once and sent to GitHub in the background, so it also works offline.
 
-The app opens from a copy saved on the phone, and switches to a new version by itself soon after it is opened.
+The app opens from a copy saved on the phone, and switches to a new version by itself when nobody has touched it for ten seconds, or the next time it is opened.
 
 ## Develop
 

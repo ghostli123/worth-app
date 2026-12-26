@@ -14,6 +14,8 @@ const PENDING_QUOTAS = "worth.pending-quotas-3";
 const RETRY_MS = 30 * 1000;
 // How long GitHub may still be working on something after the connection was lost.
 const LOST_MS = 5000;
+// How long nobody must have touched the app before it switches to a new version.
+const QUIET_MS = 10 * 1000;
 const RECENT_WEEKS = 8;
 const HALF_YEAR_MS = 182 * 24 * 60 * 60 * 1000;
 // Making these is slow, and the list has many dates. They keep the time zone they were made
@@ -66,6 +68,9 @@ let message = "";
 let messageTimer;
 // Whether a new version of the app is ready to show.
 let updated = false;
+let updateTimer;
+// When the app was last opened, returned to or touched.
+let usedAt = Date.now();
 // Which weeks have been opened or closed by hand.
 const toggled = new Map();
 let showsAllWeeks = false;
@@ -741,6 +746,7 @@ for (const type of ["pointerup", "pointerleave", "pointercancel"]) {
 // for either then, so this taps the buttons itself, in the order the fingers landed.
 const TAPPED = "#keys button, #categories button";
 document.addEventListener("pointerdown", ({ pointerId, target }) => {
+  usedAt = Date.now();
   isOverlapping = fingers.length > 0;
   fingers.push({ pointerId, button: target.closest(TAPPED) });
 });
@@ -777,6 +783,7 @@ document.addEventListener("visibilitychange", () => {
     fingers = [];
     return;
   }
+  usedAt = Date.now();
   // After a while it is probably a new purchase, so this starts at the number pad, without
   // the last message, whose timer may have stopped while the phone was locked.
   if (screen === "home" && !isRecent(leftAt, Date.now())) {
@@ -795,13 +802,20 @@ function askForUpdate() {
 }
 
 /**
- * Switches to a new version when nothing is being done. Never twice in ten
- * minutes, in case GitHub is still serving both versions.
+ * Switches to a new version once nobody is using the app, because a digit tapped during
+ * the reload is lost, and 45 would become 5. Never twice in ten minutes, in case GitHub is
+ * still serving both versions.
  */
 function showUpdate() {
+  clearTimeout(updateTimer);
+  if (!updated) return;
   const last = Number(sessionStorage.getItem("worth.updated"));
+  const isQuiet = !document.hidden && scrollY <= 0 && Date.now() - usedAt >= QUIET_MS;
   const isIdle = screen === "home" && $("toast").hidden && !typed && !hasUnsent();
-  if (!updated || !isIdle || isRecent(last, Date.now())) return;
+  if (!isQuiet || !isIdle || isRecent(last, Date.now())) {
+    updateTimer = setTimeout(showUpdate, QUIET_MS);
+    return;
+  }
   sessionStorage.setItem("worth.updated", Date.now());
   location.reload();
 }
