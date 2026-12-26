@@ -51,6 +51,9 @@ let typed = "";
 // starts a new one, because adding to a forgotten price would save far too much.
 let typedAt = 0;
 let savedAt = 0;
+let eraseTimer;
+// When the app was last left, for another app or a locked phone.
+let leftAt = Date.now();
 // The message being shown, without any error added to it.
 let message = "";
 let messageTimer;
@@ -678,6 +681,17 @@ $("keys").addEventListener("click", ({ target }) => {
   // Clears an old hint, but not a message with the Undo button.
   if ($("undo").hidden) say("");
 });
+// Holding ⌫ clears the whole price. The tap that ends it finds nothing left to erase.
+const erase = document.querySelector('#keys [value="back"]');
+erase.addEventListener("pointerdown", ({ pointerId }) => {
+  // Otherwise the button keeps a finger that slides away, and pointerleave never comes.
+  erase.releasePointerCapture(pointerId);
+  clearTimeout(eraseTimer);
+  eraseTimer = setTimeout(() => showTyped(""), 500);
+});
+for (const type of ["pointerup", "pointerleave", "pointercancel"]) {
+  erase.addEventListener(type, () => clearTimeout(eraseTimer));
+}
 $("token-form").addEventListener("submit", (event) => {
   event.preventDefault();
   localStorage.setItem(TOKEN, $("token").value.trim());
@@ -688,7 +702,12 @@ $("token-form").addEventListener("submit", (event) => {
   });
 });
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden) return;
+  if (document.hidden) {
+    leftAt = Date.now();
+    return;
+  }
+  // After a while it is probably a new purchase, so this starts at the number pad.
+  if (screen === "home" && !isRecent(leftAt, Date.now())) scrollTo(0, 0);
   askForUpdate();
   if (localStorage.getItem(TOKEN)) refresh();
 });
