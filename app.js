@@ -13,8 +13,9 @@ const FILES = "worth.files-3";
 const PENDING = "worth.pending";
 const PENDING_QUOTAS = "worth.pending-quotas-3";
 const RETRY_MS = 30 * 1000;
-// How long GitHub may still be working on something after the connection was lost.
-const LOST_MS = 5000;
+// How long GitHub may still be working on something after the connection was lost. It gives up
+// after ten seconds.
+const LOST_MS = 12 * 1000;
 // How long nobody must have touched the app before it switches to a new version.
 const QUIET_MS = 10 * 1000;
 const RECENT_WEEKS = 8;
