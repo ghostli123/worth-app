@@ -107,10 +107,13 @@
       <button type="button" class="plain cancel">Cancel</button>
     </section>
   </main>
-  <div id="toast" hidden>
-    <p id="message" role="status"></p>
-    <button id="undo" type="button">Undo</button>
-    <button id="connect" type="button">Connect</button>
+  <!-- Never hidden, because VoiceOver only announces what appears inside something it knows. -->
+  <div role="status">
+    <div id="toast" hidden>
+      <p id="message"></p>
+      <button id="undo" type="button">Undo</button>
+      <button id="connect" type="button">Connect</button>
+    </div>
   </div>
 </body>
 </html>

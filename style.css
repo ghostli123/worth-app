@@ -81,13 +81,14 @@ button.plain { background: none; color: light-dark(var(--accent), #4cc38a); }
 #history-hint { color: var(--muted); font-size: 15px; }
 summary { display: flex; align-items: center; min-height: 56px; font-weight: 600; }
 summary::-webkit-details-marker { display: none; }
-summary::before { content: "›"; width: 20px; margin-left: -6px; margin-right: 6px; text-align: center; color: var(--muted); }
+/* The empty text after the slash keeps VoiceOver from reading the arrow. */
+summary::before { content: "›" / ""; width: 20px; margin-left: -6px; margin-right: 6px; text-align: center; color: var(--muted); }
 [open] > summary::before { rotate: 90deg; }
 summary span:first-child { flex: 1; }
 small { display: block; color: var(--muted); font-size: 15px; font-weight: 400; }
 #weeks p { padding: 0 0 8px 20px; color: var(--muted); font-size: 15px; }
 #weeks li button { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 0 10px 20px; background: none; color: var(--text); font-weight: 400; text-align: left; }
-#weeks li button::after { content: "›"; color: var(--muted); }
+#weeks li button::after { content: "›" / ""; color: var(--muted); }
 #weeks li span:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 #weeks li span + span { color: var(--muted); }
 

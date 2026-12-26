@@ -15,9 +15,10 @@ const RETRY_MS = 30 * 1000;
 // How long GitHub may still be working on something after the connection was lost.
 const LOST_MS = 5000;
 const RECENT_WEEKS = 8;
-// Making these is slow, and the list has many dates.
-const SHORT_DATE = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
-const LONG_DATE = new Intl.DateTimeFormat("en-US", { dateStyle: "medium" });
+// Making these is slow, and the list has many dates. They keep the time zone they were made
+// in, even after flying to another one, so dates are read and written in UTC.
+const SHORT_DATE = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+const LONG_DATE = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" });
 const OFFLINE = "You're offline. What you save stays on this phone and is sent later.";
 const DOWN = "GitHub has a problem. What you save stays on this phone and is sent later.";
 const REJECTED = "Connect again to send what you save.";
@@ -496,15 +497,15 @@ function describe({ category, price }) {
 }
 
 function formatDate(date) {
-  return SHORT_DATE.format(new Date(`${date}T00:00`));
+  return SHORT_DATE.format(new Date(date));
 }
 
 /** Returns the week's dates, like Dec 14 – 20, with the year if it isn't this one. */
 function formatWeek(monday) {
-  const start = new Date(`${monday}T00:00`);
+  const start = new Date(monday);
   const end = new Date(start);
-  end.setDate(end.getDate() + 6);
-  const isThisYear = end.getFullYear() === new Date().getFullYear();
+  end.setUTCDate(end.getUTCDate() + 6);
+  const isThisYear = end.getUTCFullYear() === new Date().getFullYear();
   return (isThisYear ? SHORT_DATE : LONG_DATE).formatRange(start, end);
 }
 
