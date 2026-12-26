@@ -343,6 +343,11 @@ function showFiles([configText, ledgerText, time = 0]) {
   ledger = parseLedger(ledgerText);
   loadedAt = time;
   pending = stillPending(pending, ledger, loadedAt);
+  // If the ledger still has a purchase long after it was deleted, GitHub's job failed or ran
+  // before the one that recorded the purchase. Deleting it twice is harmless.
+  const undeleted = pending.filter(({ deleted, todo, sentAt }) => (
+    deleted && !todo && !isRecent(sentAt, loadedAt)));
+  for (const change of undeleted) change.todo = "delete";
   storePending();
   render();
   // A refresh shouldn't throw away what is being edited.
@@ -350,6 +355,7 @@ function showFiles([configText, ledgerText, time = 0]) {
     show("home");
     say("");
   }
+  if (undeleted.length) sendNow();
 }
 
 function element(tag, props = {}, ...children) {
