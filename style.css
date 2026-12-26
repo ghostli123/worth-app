@@ -75,6 +75,8 @@ button.plain { background: none; color: light-dark(var(--accent), #4cc38a); }
 #categories span { font-size: 15px; font-weight: 400; }
 #categories span + span { font-size: 12px; }
 #keys button, #categories button { -webkit-user-select: none; user-select: none; }
+/* Two thumbs typing fast shouldn't start a zoom. */
+#keys, #categories { touch-action: pan-y; }
 #keys button:active, #categories button:active { opacity: 0.6; }
 
 #history h2 { margin-bottom: 0; }

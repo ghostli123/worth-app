@@ -56,6 +56,9 @@ let typed = "";
 let typedAt = 0;
 let savedAt = 0;
 let eraseTimer;
+// The fingers on the screen, in the order they landed, and whether two were there at once.
+let fingers = [];
+let isOverlapping = false;
 // When the app was last left, for another app or a locked phone.
 let leftAt = Date.now();
 // The message being shown, without any error added to it.
@@ -734,6 +737,31 @@ erase.addEventListener("pointerdown", ({ pointerId }) => {
 for (const type of ["pointerup", "pointerleave", "pointercancel"]) {
   erase.addEventListener(type, () => clearTimeout(eraseTimer));
 }
+// When typing fast with two thumbs, one lands before the other has left. Browsers give no click
+// for either then, so this taps the buttons itself, in the order the fingers landed.
+const TAPPED = "#keys button, #categories button";
+document.addEventListener("pointerdown", ({ pointerId, target }) => {
+  isOverlapping = fingers.length > 0;
+  fingers.push({ pointerId, button: target.closest(TAPPED) });
+});
+document.addEventListener("pointerup", ({ pointerId, clientX, clientY }) => {
+  const i = fingers.findIndex((finger) => finger.pointerId === pointerId);
+  const [finger] = fingers.splice(i, i < 0 ? 0 : 1);
+  if (!finger || !isOverlapping) return;
+  for (const earlier of fingers.slice(0, i)) {
+    earlier.button?.click();
+    earlier.button = null;
+  }
+  const isStillThere = finger.button?.contains(document.elementFromPoint(clientX, clientY));
+  if (isStillThere) finger.button.click();
+});
+document.addEventListener("pointercancel", ({ pointerId }) => {
+  fingers = fingers.filter((finger) => finger.pointerId !== pointerId);
+});
+// In case a browser does give a click, it was already counted.
+document.addEventListener("click", (event) => {
+  if (event.isTrusted && isOverlapping && event.target.closest(TAPPED)) event.stopPropagation();
+}, true);
 $("token-form").addEventListener("submit", (event) => {
   event.preventDefault();
   localStorage.setItem(TOKEN, $("token").value.trim());
@@ -746,6 +774,7 @@ $("token-form").addEventListener("submit", (event) => {
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
     leftAt = Date.now();
+    fingers = [];
     return;
   }
   // After a while it is probably a new purchase, so this starts at the number pad, without
