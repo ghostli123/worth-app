@@ -64,6 +64,8 @@ let eraseTimer;
 // The fingers on the screen, in the order they landed, and whether two were there at once.
 let fingers = [];
 let isOverlapping = false;
+// The last tap, and the screen it was on.
+let lastTap = null;
 // When the app was last left, for another app or a locked phone.
 let leftAt = Date.now();
 // The message being shown, without any error added to it.
@@ -790,6 +792,21 @@ document.addEventListener("pointercancel", ({ pointerId }) => {
 // In case a browser does give a click, it was already counted.
 document.addEventListener("click", (event) => {
   if (event.isTrusted && isOverlapping && event.target.closest(TAPPED)) event.stopPropagation();
+}, true);
+// If the first tap of a double tap opens another screen, the second one would press whatever is
+// there, such as Delete purchase.
+document.addEventListener("click", (event) => {
+  // A press by the code above has no position.
+  if (!event.isTrusted) return;
+  const { timeStamp, clientX: x, clientY: y } = event;
+  const isSecond = lastTap && lastTap.screen !== screen && timeStamp - lastTap.timeStamp < 500 &&
+    Math.hypot(x - lastTap.x, y - lastTap.y) < 30;
+  if (isSecond) {
+    event.preventDefault();
+    event.stopPropagation();
+  } else {
+    lastTap = { screen, timeStamp, x, y };
+  }
 }, true);
 $("token-form").addEventListener("submit", (event) => {
   event.preventDefault();
