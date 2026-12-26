@@ -27,6 +27,9 @@ test("buy.py records what the app saves", () => {
   // GitHub may record a purchase before it saves the new category it is in.
   const early = { category: 'Books, "old" & new', price: 700, date: "2026-12-06" };
   events.push({ issue: { number: 6, body: issueBody(early, "key-6") } });
+  // GitHub's job for this one failed, so the app asks again.
+  const failed = { category: categories[0], price: 1250, date: "2026-12-07" };
+  events.push({ issue: { number: 7, body: issueBody(failed, "key-7") }, comment: { body: "save" } });
   // The app sends two weeks at once if the first couldn't be sent before the next one started.
   const edited = new Map([["9999-12-20", quotas], ["9999-12-27", newQuotas]]);
   events.push({ issue: { number: 5, body: `### Settings\n\n${quotasText(edited)}` } });
@@ -49,7 +52,7 @@ print(json.dumps([buy.LEDGER.read_text(), buy.CONFIG.read_text()]))
   }));
   const expected = purchases.map((purchase, i) => ({ id: String(i + 1), ...purchase }));
   expected.splice(1, 1);
-  expected.push({ id: "6", ...early });
+  expected.push({ id: "6", ...early }, { id: "7", ...failed });
   assert.deepEqual(parseLedger(ledger), expected);
   assert.deepEqual(parseQuotas(config), new Map([...history, ...edited]));
 });

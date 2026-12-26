@@ -213,10 +213,13 @@ async function sendUntilDone() {
 async function sendAll() {
   const failed = new Map();
   let change;
-  while ((change = pending.find((next) => next.todo && !failed.has(next)))) {
+  const canSend = (next) => (next.todo || isLost(next)) && !failed.has(next);
+  while ((change = pending.find(canSend))) {
     try {
       await sendChange(change);
-      change.sentAt = Date.now();
+      // If the phone's clock was set back, the ledger was loaded in the future. Without this,
+      // the change would seem lost again at once.
+      change.sentAt = Math.max(Date.now(), loadedAt);
       storePending();
     } catch (error) {
       if (error.offline || error.badToken || error.isLimited) throw error;
@@ -236,13 +239,22 @@ async function sendQuotas() {
   if (pendingQuotas === sent) storeQuotas({ ...sent, savedAt: Date.now(), todo: false });
 }
 
+/**
+ * Whether GitHub got a change a while before the ledger was loaded, but the ledger doesn't show
+ * it, because GitHub's job failed or ran before an older one. Doing it twice is harmless.
+ */
+function isLost({ todo, sentAt }) {
+  return !todo && !isRecent(sentAt, loadedAt);
+}
+
 async function sendChange(change) {
   if (change.todo === "add") {
     await sendPurchase(change);
-  } else {
-    await api(`/issues/${change.row.id}/comments`, { body: "delete" });
-    change.todo = null;
+    return;
   }
+  await api(`/issues/${change.row.id}/comments`, { body: change.deleted ? "delete" : "save" });
+  if (!change.deleted) change.resent = (change.resent ?? 0) + 1;
+  change.todo = null;
 }
 
 async function sendPurchase(change) {
@@ -348,11 +360,6 @@ function showFiles([configText, ledgerText, time = 0]) {
   ledger = parseLedger(ledgerText);
   loadedAt = time;
   pending = stillPending(pending, ledger, loadedAt);
-  // If the ledger still has a purchase long after it was deleted, GitHub's job failed or ran
-  // before the one that recorded the purchase. Deleting it twice is harmless.
-  const undeleted = pending.filter(({ deleted, todo, sentAt }) => (
-    deleted && !todo && !isRecent(sentAt, loadedAt)));
-  for (const change of undeleted) change.todo = "delete";
   storePending();
   render();
   // A refresh shouldn't throw away what is being edited.
@@ -360,7 +367,7 @@ function showFiles([configText, ledgerText, time = 0]) {
     show("home");
     say("");
   }
-  if (undeleted.length) sendNow();
+  if (pending.some(isLost)) sendNow();
 }
 
 function element(tag, props = {}, ...children) {
@@ -492,14 +499,15 @@ function renderPurchases(details) {
 /** Returns the purchase's date, or what is holding it up. */
 function status(row) {
   const change = pending.find((other) => other.row === row);
-  if (change?.todo) return sending ? "Sending…" : "Not sent";
+  if (sending && change && (change.todo || isLost(change))) return "Sending…";
+  if (change?.todo) return "Not sent";
   return isStuck(row) ? "Not recorded" : formatDate(row.date);
 }
 
-/** Whether GitHub got the purchase a while before the ledger was loaded, but it isn't there. */
+/** Whether the purchase isn't in the ledger, and sending it again by itself didn't help. */
 function isStuck(row) {
   const change = pending.find((other) => other.row === row);
-  return Boolean(change && !change.todo && !isRecent(change.sentAt, loadedAt));
+  return Boolean(change && !change.todo && (isLost(change) || change.resent > 1));
 }
 
 function createPurchase() {
