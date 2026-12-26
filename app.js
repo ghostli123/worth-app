@@ -15,6 +15,7 @@ const RETRY_MS = 30 * 1000;
 // How long GitHub may still be working on something after the connection was lost.
 const LOST_MS = 5000;
 const RECENT_WEEKS = 8;
+const HALF_YEAR_MS = 182 * 24 * 60 * 60 * 1000;
 // Making these is slow, and the list has many dates. They keep the time zone they were made
 // in, even after flying to another one, so dates are read and written in UTC.
 const SHORT_DATE = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
@@ -500,13 +501,19 @@ function formatDate(date) {
   return SHORT_DATE.format(new Date(date));
 }
 
-/** Returns the week's dates, like Dec 14 – 20, with the year if it isn't this one. */
+/** Returns the week's dates, like Dec 14 – 20, with the year if it's long ago and not this one. */
 function formatWeek(monday) {
   const start = new Date(monday);
   const end = new Date(start);
   end.setUTCDate(end.getUTCDate() + 6);
-  const isThisYear = end.getUTCFullYear() === new Date().getFullYear();
-  return (isThisYear ? SHORT_DATE : LONG_DATE).formatRange(start, end);
+  const now = new Date();
+  const isLongAgo = now - end > HALF_YEAR_MS;
+  // formatRange adds both years to the week across New Year, which then takes two lines.
+  if (!isLongAgo && start.getUTCFullYear() !== end.getUTCFullYear()) {
+    return `${SHORT_DATE.format(start)} – ${SHORT_DATE.format(end)}`;
+  }
+  const needsYear = isLongAgo && end.getUTCFullYear() !== now.getFullYear();
+  return (needsYear ? LONG_DATE : SHORT_DATE).formatRange(start, end);
 }
 
 function showTyped(text) {
