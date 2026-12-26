@@ -83,12 +83,21 @@ async function api(path, body) {
     throw error;
   }
   if (!response.ok) {
-    const error = new Error(ERRORS[response.status] ?? `GitHub returned error ${response.status}.`);
-    error.badToken = response.status === 401;
-    error.down = response.status >= 500;
+    const { status } = response;
+    const isLimited = refusesMore(response);
+    const error = new Error(!isLimited && ERRORS[status] || `GitHub returned error ${status}.`);
+    error.badToken = status === 401;
+    error.isLimited = isLimited;
+    error.down = isLimited || status >= 500;
     throw error;
   }
   return body ? response.json() : response.text();
+}
+
+/** Whether GitHub refuses because of too many requests, which it also reports as a 403. */
+function refusesMore({ status, headers }) {
+  return status === 429 || (status === 403 &&
+    (headers.has("retry-after") || headers.get("x-ratelimit-remaining") === "0"));
 }
 
 /** Shows a message for a few seconds, or until the next one if there is nothing else to see. */
@@ -196,7 +205,7 @@ async function sendAll() {
       change.sentAt = Date.now();
       storePending();
     } catch (error) {
-      if (error.offline || error.badToken) throw error;
+      if (error.offline || error.badToken || error.isLimited) throw error;
       failed.set(change, error);
     }
   }
