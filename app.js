@@ -630,7 +630,9 @@ function editPurchase(row) {
   price.value = dollars(row.price);
   // The purchase's own category may have been removed since.
   const names = new Set([...quotasIn(weekOf(today()), quotaHistory).keys(), row.category]);
-  category.replaceChildren(...[...names].map((name) => element("option", { textContent: name })));
+  // Without a value, an option shortens two spaces in the name to one.
+  category.replaceChildren(...[...names].map((name) => (
+    element("option", { textContent: name, value: name }))));
   category.value = row.category;
   date.value = row.date;
   date.max = today();
