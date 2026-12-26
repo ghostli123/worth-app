@@ -28,8 +28,9 @@ const DOWN = "GitHub has a problem. What you save stays on this phone and is sen
 const REJECTED = "Connect again to send what you save.";
 const ERRORS = {
   401: "GitHub rejected the token. It may have expired, so create a new one.",
-  403: "The token needs two permissions: Contents (read) and Issues (read and write).",
-  404: "The token can't see the worth repo. Give it access to that repo.",
+  // Setup says which. Longer messages would cover a category on small iPhones.
+  403: "The token needs more permissions.",
+  404: "The token can't see the worth repo.",
 };
 
 const $ = (id) => document.getElementById(id);
@@ -101,6 +102,7 @@ async function api(path, body) {
     const isLimited = refusesMore(response);
     const error = new Error(!isLimited && ERRORS[status] || `GitHub returned error ${status}.`);
     error.badToken = status === 401;
+    error.needsToken = !isLimited && status in ERRORS;
     error.isLimited = isLimited;
     error.down = isLimited || status >= 500;
     throw error;
@@ -135,12 +137,12 @@ function showError(error) {
     if (error.offline) problem = isWaiting ? "Offline, so it's sent later." : OFFLINE;
     else if (error.down) problem = isWaiting ? "GitHub has a problem, so it's sent later." : DOWN;
     else problem = isWaiting ? "GitHub rejected the token, so it's sent later." : REJECTED;
-  } else if (error.badToken) {
+  } else if (error.needsToken && !isConnected()) {
     showSetup();
   }
   if (canUndo) return say(message, $("undo").onclick, problem);
   say(problem);
-  $("connect").hidden = !(error.badToken && isConnected());
+  $("connect").hidden = !(error.needsToken && isConnected());
 }
 
 /** Whether the app works on without GitHub, and sends what is saved later. */
@@ -790,8 +792,11 @@ document.addEventListener("click", (event) => {
 }, true);
 $("token-form").addEventListener("submit", (event) => {
   event.preventDefault();
-  localStorage.setItem(TOKEN, $("token").value.trim());
+  const token = $("token").value.trim();
   $("token").value = "";
+  // Browsers can't send some characters, which would look like being offline for good.
+  if (!/^[!-~]+$/.test(token)) return say("That isn't a token. Copy it from GitHub again.");
+  localStorage.setItem(TOKEN, token);
   run(async () => {
     await load();
     sendNow();
