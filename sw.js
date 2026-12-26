@@ -15,6 +15,7 @@ function update() {
   return updating;
 }
 
+/** Returns whether there was a new version. */
 async function replaceFiles() {
   const cache = await caches.open("worth");
   // Fetches everything before saving anything, so the files always belong together.
@@ -24,12 +25,24 @@ async function replaceFiles() {
     const [saved, text] = await Promise.all([cache.match(file), response.clone().text()]);
     return { file, response, isSaved: Boolean(saved), isSame: await saved?.text() === text };
   }));
-  if (files.every(({ isSame }) => isSame)) return;
+  if (files.every(({ isSame }) => isSame)) return false;
   await Promise.all(files.map(({ file, response }) => cache.put(file, response)));
   // The first time, the page already has these files.
-  if (!files.some(({ isSaved }) => isSaved)) return;
+  if (!files.some(({ isSaved }) => isSaved)) return false;
   const pages = await self.clients.matchAll({ includeUncontrolled: true });
   for (const page of pages) page.postMessage("updated");
+  return true;
+}
+
+/**
+ * Updates even if a broken version of app.js never asks for it. Then nothing in the page
+ * can show the new version either, so this reloads it.
+ */
+async function repair(openedAt) {
+  const isWorking = () => askedAt >= openedAt;
+  await new Promise((done) => setTimeout(done, 5000));
+  if (isWorking() || !await update() || isWorking()) return;
+  for (const page of await self.clients.matchAll()) await page.navigate(page.url);
 }
 
 self.addEventListener("install", (event) => {
@@ -45,10 +58,5 @@ self.addEventListener("fetch", (event) => {
   if (new URL(event.request.url).origin !== location.origin) return;
   event.respondWith(
     caches.match(event.request).then((saved) => saved ?? fetch(event.request)));
-  if (event.request.mode === "navigate") {
-    // Updates even if a broken version of app.js never asks for it.
-    const openedAt = Date.now();
-    event.waitUntil(new Promise((done) => setTimeout(done, 5000))
-      .then(() => askedAt >= openedAt || update()).catch(() => {}));
-  }
+  if (event.request.mode === "navigate") event.waitUntil(repair(Date.now()).catch(() => {}));
 });

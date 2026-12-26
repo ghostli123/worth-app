@@ -69,6 +69,7 @@ let showsAllWeeks = false;
 
 async function api(path, body) {
   let response;
+  let reply;
   try {
     response = await fetch(API + path, {
       method: body ? "POST" : "GET",
@@ -79,6 +80,8 @@ async function api(path, body) {
       body: body && JSON.stringify(body),
       cache: "no-store",
     });
+    // The connection can also break halfway through the reply.
+    if (response.ok) reply = await (body ? response.json() : response.text());
   } catch {
     const error = new Error("Can't reach GitHub. Check your connection and try again.");
     error.offline = true;
@@ -93,7 +96,7 @@ async function api(path, body) {
     error.down = isLimited || status >= 500;
     throw error;
   }
-  return body ? response.json() : response.text();
+  return reply;
 }
 
 /** Whether GitHub refuses because of too many requests, which it also reports as a 403. */
