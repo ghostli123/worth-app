@@ -12,6 +12,8 @@ const FILES = "worth.files-3";
 const PENDING = "worth.pending";
 const PENDING_QUOTAS = "worth.pending-quotas-3";
 const RETRY_MS = 30 * 1000;
+// How long GitHub may still be working on something after the connection was lost.
+const LOST_MS = 5000;
 const RECENT_WEEKS = 8;
 // Making these is slow, and the list has many dates.
 const SHORT_DATE = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
@@ -151,6 +153,11 @@ function newQuotas() {
   return pendingQuotas ? parseQuotas(pendingQuotas.text) : new Map();
 }
 
+/** Whether some changes are only on this phone. */
+function hasUnsent() {
+  return pending.some(({ todo }) => todo) || Boolean(pendingQuotas?.todo);
+}
+
 /** Sends the changes that are only on this phone, and tries again later if some fail. */
 function send() {
   if (sending) sendAgain = true;
@@ -219,14 +226,24 @@ async function sendPurchase(change) {
   const { row } = change;
   // An earlier try may have reached GitHub without the app hearing back.
   let issue = change.tried && await findIssue(row.id);
+  // If that was just now, GitHub may not be done. Older versions stored true, not the time.
+  const wait = change.tried + LOST_MS - Date.now();
+  if (!issue && wait > 0) {
+    await new Promise((done) => setTimeout(done, Math.min(wait, LOST_MS)));
+    issue = await findIssue(row.id);
+  }
   if (!issue && change.tried && change.deleted) {
     change.todo = null;
     return;
   }
   if (!issue) {
-    change.tried = true;
+    change.tried = Date.now();
     storePending();
-    issue = await api("/issues", { title: describe(row), body: issueBody(row, row.id) });
+    issue = await api("/issues", { title: describe(row), body: issueBody(row, row.id) })
+      .finally(() => {
+        change.tried = Date.now();
+        storePending();
+      });
   }
   row.id = String(issue.number);
   change.todo = change.deleted ? "delete" : null;
@@ -287,7 +304,10 @@ async function load() {
 async function refresh() {
   try {
     // Sending first settles which purchases GitHub has, so none is shown twice.
-    await send().finally(load);
+    const sent = send();
+    // It can take long, and a new week may have started since the app was last used.
+    if (hasUnsent()) render();
+    await sent.finally(load);
     if (message === OFFLINE || message === DOWN) say("");
   } catch (error) {
     // Coming back with a new token shouldn't show an error about the old one.
@@ -706,8 +726,12 @@ document.addEventListener("visibilitychange", () => {
     leftAt = Date.now();
     return;
   }
-  // After a while it is probably a new purchase, so this starts at the number pad.
-  if (screen === "home" && !isRecent(leftAt, Date.now())) scrollTo(0, 0);
+  // After a while it is probably a new purchase, so this starts at the number pad, without
+  // the last message, whose timer may have stopped while the phone was locked.
+  if (screen === "home" && !isRecent(leftAt, Date.now())) {
+    scrollTo(0, 0);
+    say("");
+  }
   askForUpdate();
   if (localStorage.getItem(TOKEN)) refresh();
 });
@@ -725,8 +749,7 @@ function askForUpdate() {
  */
 function showUpdate() {
   const last = Number(sessionStorage.getItem("worth.updated"));
-  const isIdle = screen === "home" && $("toast").hidden && !typed &&
-    !pending.some(({ todo }) => todo) && !pendingQuotas?.todo;
+  const isIdle = screen === "home" && $("toast").hidden && !typed && !hasUnsent();
   if (!updated || !isIdle || isRecent(last, Date.now())) return;
   sessionStorage.setItem("worth.updated", Date.now());
   location.reload();
