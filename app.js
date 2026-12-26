@@ -331,6 +331,7 @@ async function load() {
   files.push(startedAt);
   // The new ledger may already have a purchase whose reply was lost, and would show it twice.
   if (isConnected() && pending.some(({ todo, tried }) => todo === "add" && tried)) return;
+  checkFiles(files);
   shownLoad = number;
   localStorage.setItem(FILES, JSON.stringify(files));
   // By now these files have the quotas sent a while ago, or newer ones, unless GitHub's job failed.
@@ -342,6 +343,20 @@ async function load() {
   }
   showFiles(files);
   if (resend) sendNow();
+}
+
+/**
+ * Throws an error if the files can't be shown, such as after a mistake in editing one by hand.
+ * Once saved, they would leave the app blank each time it is opened.
+ */
+function checkFiles([configText, ledgerText]) {
+  try {
+    leftByWeek(parseLedger(ledgerText), parseQuotas(configText), weekOf(today()));
+  } catch {
+    const error = new Error("The files on GitHub have a mistake in them.");
+    error.down = true;
+    throw error;
+  }
 }
 
 /** Catches up with GitHub in the background, so it never blocks saving a purchase. */
