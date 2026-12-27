@@ -504,8 +504,10 @@ function updateWeek(details) {
   setText(name.lastChild, `${dollars(total(rows.map((row) => row.price)))} spent`);
   setText(sum, left ? leftOrOver(total(left.values())) : "");
   amounts.hidden = !left;
+  // The spaces that don't break keep an amount on the same line as its category.
   amounts.textContent = [...left || []]
-    .map(([category, amount]) => `${category} ${leftOrOver(amount)}`).join(", ");
+    .map(([category, amount]) => `${category}\u00a0${leftOrOver(amount).replace(" ", "\u00a0")}`)
+    .join(", ");
   details.open = toggled.get(week) ?? isThisWeek;
   // Only draws the purchases of open weeks, so saving stays fast after years of them.
   if (details.open) renderPurchases(details);

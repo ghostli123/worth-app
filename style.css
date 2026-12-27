@@ -88,7 +88,7 @@ summary::before { content: "›" / ""; width: 20px; margin-left: -6px; margin-ri
 [open] > summary::before { rotate: 90deg; }
 summary span:first-child { flex: 1; }
 small { display: block; color: var(--muted); font-size: 15px; font-weight: 400; }
-#weeks p { padding: 0 0 8px 20px; color: var(--muted); font-size: 15px; }
+#weeks p { padding: 0 0 8px 20px; color: var(--muted); font-size: 15px; overflow-wrap: anywhere; }
 #weeks li button { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 0 10px 20px; background: none; color: var(--text); font-weight: 400; text-align: left; }
 #weeks li button::after { content: "›" / ""; color: var(--muted); }
 #weeks li span:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
