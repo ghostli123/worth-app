@@ -369,8 +369,10 @@ async function refresh() {
     await sent.finally(load);
     if (message === OFFLINE || message === DOWN) say("");
   } catch (error) {
+    // Being offline only matters once something is saved, and saving says so.
+    const canIgnore = error.offline && isConnected();
     // Coming back with a new token shouldn't show an error about the old one.
-    if (screen !== "setup") showError(error);
+    if (!canIgnore && screen !== "setup") showError(error);
   }
   showUpdate();
 }
