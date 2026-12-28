@@ -13,6 +13,9 @@ const FILES = "worth.files-3";
 const PENDING = "worth.pending";
 const PENDING_QUOTAS = "worth.pending-quotas-3";
 const RETRY_MS = 30 * 1000;
+// Without a limit, a request that never gets an answer would stop everything after it from being
+// sent, until the app is closed.
+const ANSWER_MS = 60 * 1000;
 // How long GitHub may still be working on something after the connection was lost. It gives up
 // after ten seconds.
 const LOST_MS = 12 * 1000;
@@ -92,6 +95,7 @@ async function api(path, body) {
       },
       body: body && JSON.stringify(body),
       cache: "no-store",
+      signal: AbortSignal.timeout(ANSWER_MS),
     });
     // The connection can also break halfway through the reply.
     if (response.ok) reply = await (body ? response.json() : response.text());
