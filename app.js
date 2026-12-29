@@ -585,8 +585,9 @@ function showTyped(text) {
 function save(category) {
   const price = money(typed);
   if (!price) {
-    // A double tap shouldn't replace the message that has the Undo button.
-    if (Date.now() - savedAt > 1000) say("Type a price first.");
+    // A double tap changes nothing. A later one may be the right category after a wrong one,
+    // so this keeps the Undo button.
+    if (Date.now() - savedAt > 1000) showError(new Error("Type a price first."));
     return;
   }
   const row = add({ date: today(), category, price });
