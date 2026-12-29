@@ -75,6 +75,11 @@ button.plain { background: none; color: light-dark(var(--accent), #4cc38a); }
 #categories span { font-size: 15px; font-weight: 400; }
 #categories span + span { font-size: 12px; }
 #keys button, #categories button { -webkit-user-select: none; user-select: none; }
+/* Each button reaches to the middle of the gaps around it. Safari gives a tap between two keys to
+   the upper or left one, even if the other is closer, so a tap just above 5 would type 2. */
+#keys button, #categories button { position: relative; }
+#keys button::after, #categories button::after { content: ""; position: absolute; inset: -3px; }
+#categories button::after { inset: -4px; }
 /* Two thumbs typing fast shouldn't start a zoom. */
 #keys, #categories { touch-action: pan-y; }
 #keys button:active, #categories button:active { opacity: 0.6; }
