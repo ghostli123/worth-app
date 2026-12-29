@@ -56,6 +56,8 @@ let retryTimer;
 // The screen being shown, and how far down the home screen was before another one.
 let screen = "";
 let homeScroll = 0;
+// What the fields on that screen had when it opened.
+let openedWith = "";
 // The purchase on the change screen.
 let changing = null;
 let typed = "";
@@ -304,6 +306,11 @@ function show(id) {
   screen = id;
   for (const name of ["install", "setup", "home", "manage", "change"]) $(name).hidden = name !== id;
   scrollTo(0, id === "home" ? homeScroll : 0);
+  openedWith = fieldsOn(id);
+}
+
+function fieldsOn(id) {
+  return JSON.stringify([...$(id).querySelectorAll("input, select")].map(({ value }) => value));
 }
 
 /** Whether the app has something to show, not just the steps to set it up. */
@@ -854,8 +861,10 @@ document.addEventListener("visibilitychange", () => {
   }
   usedAt = Date.now();
   // After a while it is probably a new purchase, so this starts at the number pad, without
-  // the last message, whose timer may have stopped while the phone was locked.
-  if (screen === "home" && !isRecent(leftAt, Date.now())) {
+  // the last message, whose timer may have stopped while the phone was locked. A price typed on
+  // a purchase that was only looked at would replace the old one. Edits stay.
+  if (isConnected() && !isRecent(leftAt, Date.now()) && fieldsOn(screen) === openedWith) {
+    show("home");
     scrollTo(0, 0);
     say("");
   }
