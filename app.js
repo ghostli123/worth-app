@@ -376,7 +376,7 @@ async function refresh() {
     // Sending first settles which purchases GitHub has, so none is shown twice.
     const sent = send();
     // It can take long, and a new week may have started since the app was last used.
-    if (hasUnsent()) render();
+    render();
     await sent.finally(load);
     if (message === OFFLINE || message === DOWN) say("");
   } catch (error) {
